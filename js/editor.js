@@ -20,6 +20,7 @@ const I = {
   image: svg('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5"/><circle cx="15.5" cy="9.5" r="1.5"/>'),
   warn: svg('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4M12 17h.01"/>'),
   play: svg('<path d="M8 5.5v13l10-6.5z"/>'),
+  search: svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
 };
 const TYPE_INFO = {
   reveal: { name: 'Reveal', icon: svg('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'), hint: 'The team answers out loud. The host reveals the answer and marks it right or wrong.' },
@@ -28,6 +29,8 @@ const TYPE_INFO = {
   choice: { name: 'Choice', icon: svg('<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'), hint: '2 to 6 answer cards. A wrong pick turns red, the right one green.' },
 };
 const OPT_COLORS = ['#3fc1ff', '#ff9a3c', '#9b7bff', '#ff5fa2', '#7bdd52', '#ffd12e'];
+const GIF_API = 'https://deez-ballz-gif.kalakasanyt.workers.dev';
+const gifCache = new Map();
 const PU_GROUPS = [
   ['Every mode', p => !p.mode && !p.legendary],
   ['Jingle Ballz only', p => p.mode === 'xmas'],
@@ -218,8 +221,8 @@ function refreshRow(i) {
   if (bad) row.insertAdjacentHTML('beforeend', `<span class="ed-flag warn" title="${bad}">${I.warn}</span>`);
 }
 
-function field(label, el, extra = '') {
-  const w = document.createElement('label');
+function field(label, el, extra = '', tag = 'label') {
+  const w = document.createElement(tag);
   w.className = 'ed-field ' + extra;
   w.innerHTML = `<span class="label">${label}</span>`;
   w.append(el);
@@ -445,36 +448,184 @@ function renderCard() {
     card.append(field('Answers <small>tap the tick on the right one</small>', box));
   }
 
-  const gifWrap = document.createElement('div');
-  gifWrap.className = 'ed-gif';
-  const fig = document.createElement('figure');
-  const img = document.createElement('img');
-  img.alt = '';
-  img.decoding = 'async';
-  fig.append(img);
-  const showGif = () => {
-    fig.hidden = !q.gif;
-    if (q.gif && img.getAttribute('src') !== q.gif) img.src = q.gif;
-  };
-  img.addEventListener('error', () => (fig.hidden = true));
-  img.addEventListener('load', () => (fig.hidden = !q.gif));
-  const g = input(q.gif || '', 'https://… .gif', v => {
-    const s = v.trim();
-    if (/^https?:\/\//i.test(s)) q.gif = s.slice(0, 600);
-    else delete q.gif;
-    showGif();
-    change();
-  }, 'url');
-  g.disabled = ro;
-  gifWrap.append(g, fig);
-  showGif();
-  card.append(field('GIF <small>optional, paste a link</small>', gifWrap));
+  card.append(field('GIF <small>optional</small>', gifBox(q, ro, change), '', 'div'));
 
   const pr = document.createElement('p');
   pr.className = 'ed-problem';
   pr.id = 'ed-problem';
   card.append(pr);
   updateProblem();
+}
+
+function gifBox(q, ro, change) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ed-gif';
+
+  const form = document.createElement('form');
+  form.className = 'ed-gif-search';
+  const term = document.createElement('input');
+  term.type = 'search';
+  term.enterKeyHint = 'search';
+  term.spellcheck = false;
+  term.autocomplete = 'off';
+  term.setAttribute('aria-label', 'Search GIPHY');
+  term.disabled = ro;
+  const hint = () => {
+    const t = typeOf(q);
+    const a = t === 'choice' ? q.options[q.a] : t === 'tf' ? '' : q.a;
+    return String(a || '').trim().slice(0, 40);
+  };
+  const setHint = () => (term.placeholder = hint() ? `Search GIPHY, like "${hint()}"` : 'Search GIPHY');
+  setHint();
+  term.addEventListener('focus', setHint);
+  const go = document.createElement('button');
+  go.type = 'submit';
+  go.className = 'btn btn-sm';
+  go.innerHTML = `${I.search}<span>Search</span>`;
+  go.disabled = ro;
+  form.append(term, go);
+
+  const res = document.createElement('div');
+  res.className = 'ed-gif-res';
+  res.hidden = true;
+  const grid = document.createElement('div');
+  grid.className = 'ed-gif-grid';
+  const foot = document.createElement('div');
+  foot.className = 'ed-gif-foot';
+  const note = document.createElement('span');
+  note.className = 'ed-gif-note';
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'btn btn-sm btn-ghost';
+  more.innerHTML = `${I.plus}<span>More</span>`;
+  more.hidden = true;
+  const by = document.createElement('span');
+  by.className = 'ed-gif-by';
+  by.textContent = 'Powered by GIPHY';
+  foot.append(note, more, by);
+  res.append(grid, foot);
+
+  const fig = document.createElement('figure');
+  const img = document.createElement('img');
+  img.alt = '';
+  img.decoding = 'async';
+  const rm = document.createElement('button');
+  rm.type = 'button';
+  rm.className = 'ed-gif-rm';
+  rm.title = 'Remove GIF';
+  rm.setAttribute('aria-label', 'Remove GIF');
+  rm.innerHTML = I.x;
+  rm.hidden = ro;
+  fig.append(img, rm);
+  const show = () => {
+    fig.hidden = !q.gif;
+    if (q.gif && img.getAttribute('src') !== q.gif) img.src = q.gif;
+  };
+  img.addEventListener('error', () => (fig.hidden = true));
+  img.addEventListener('load', () => (fig.hidden = !q.gif));
+
+  const link = input(q.gif || '', 'or paste a GIF link', v => {
+    const u = v.trim();
+    if (/^https?:\/\//i.test(u)) q.gif = u.slice(0, 600);
+    else delete q.gif;
+    show();
+    change();
+  }, 'url');
+  link.disabled = ro;
+
+  const setGif = url => {
+    if (url) q.gif = url;
+    else delete q.gif;
+    link.value = url || '';
+    show();
+    change();
+  };
+  rm.addEventListener('click', () => {
+    ctx.sfx.play('click');
+    setGif('');
+    grid.querySelectorAll('.on').forEach(t => t.classList.remove('on'));
+  });
+
+  let cur = '';
+  let next = 0;
+  let busy = false;
+  const search = async append => {
+    const t = (term.value.trim() || hint()).replace(/\s+/g, ' ').slice(0, 60);
+    if (!t || busy) return;
+    if (!append) {
+      if (t === cur && grid.children.length) {
+        res.hidden = false;
+        return;
+      }
+      cur = t;
+      next = 0;
+      term.value = t;
+      grid.innerHTML = '';
+    }
+    busy = true;
+    res.hidden = false;
+    res.classList.add('busy');
+    more.hidden = true;
+    note.textContent = 'Searching…';
+    try {
+      const data = await gifSearch(cur, next);
+      const start = grid.children.length;
+      data.items.forEach((it, k) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ed-gif-tile' + (q.gif === it.url ? ' on' : '');
+        b.title = it.title;
+        b.style.setProperty('--d', `${(k * 0.018).toFixed(3)}s`);
+        const im = document.createElement('img');
+        im.alt = it.title;
+        im.decoding = 'async';
+        im.loading = start ? 'lazy' : 'eager';
+        im.addEventListener('load', () => b.classList.add('ok'));
+        im.addEventListener('error', () => b.remove());
+        im.src = it.thumb;
+        b.append(im);
+        b.addEventListener('click', () => {
+          ctx.sfx.play('pop', { vol: 0.6 });
+          grid.querySelectorAll('.on').forEach(x => x.classList.remove('on'));
+          b.classList.add('on');
+          setGif(it.url);
+          res.hidden = true;
+        });
+        grid.append(b);
+      });
+      next = data.next;
+      more.hidden = next == null;
+      note.textContent = grid.children.length ? '' : `Nothing found for "${cur}"`;
+    } catch (e) {
+      note.textContent = e.status === 429 ? 'Too many searches. Try again in a minute.' : 'GIF search is offline. Paste a link instead.';
+    } finally {
+      busy = false;
+      res.classList.remove('busy');
+    }
+  };
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    ctx.sfx.play('tick', { vol: 0.5 });
+    search(false);
+  });
+  more.addEventListener('click', () => {
+    ctx.sfx.play('tick', { vol: 0.5 });
+    search(true);
+  });
+
+  show();
+  wrap.append(form, res, fig, link);
+  return wrap;
+}
+
+async function gifSearch(term, offset) {
+  const key = `${term.toLowerCase()}|${offset}`;
+  if (gifCache.has(key)) return gifCache.get(key);
+  const r = await fetch(`${GIF_API}/search?q=${encodeURIComponent(term)}&offset=${offset}`);
+  if (!r.ok) throw Object.assign(new Error('gif search'), { status: r.status });
+  const data = await r.json();
+  gifCache.set(key, data);
+  return data;
 }
 
 function updateProblem() {

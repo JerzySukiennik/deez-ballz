@@ -27,7 +27,7 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
 
 **Edit** next to the deck picker opens the editor.
 
-- **Questions**: make decks, add, reorder, copy and delete questions, switch the question type, mark the right answer and paste a GIF link. Questions with something missing get a warning and are skipped in the game until fixed. **Use in game** picks the deck for the next game. The demo deck is read-only; copy it to change it.
+- **Questions**: make decks, add, reorder, copy and delete questions, switch the question type, mark the right answer and add a GIF: search GIPHY right in the card (an empty search uses the answer) or paste any GIF link. Questions with something missing get a warning and are skipped in the game until fixed. **Use in game** picks the deck for the next game. The demo deck is read-only; copy it to change it.
 - **Bulk add**: one question per line, the part after `|` decides the type:
   - `Largest planet? | Jupiter`: reveal
   - `Capital of Japan? | =Tokyo; Tokio`: type in, extra accepted answers after `;`
@@ -37,6 +37,15 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
 - **Power-ups**: tap a card to take that power-up out of the game. Off cards never show up in offers or stars. Turning off Mr. Bruno also removes him from Unboxing and the final round.
 
 Decks and settings live in the browser (`localStorage`), nothing is uploaded.
+
+## GIF search
+
+The editor searches GIPHY through a small Cloudflare Worker in `worker/`, so the API key never reaches the browser.
+
+- `https://deez-ballz-gif.kalakasanyt.workers.dev/search?q=<words>&offset=<n>` returns 24 GIFs at a time.
+- It answers only the game's own pages (`deez-ballz.gzowo.fun`, `jerzysukiennik.github.io`, `localhost`), allows 20 searches a minute per IP and caches results for 6 hours.
+- Content rating `g`, so results stay classroom safe.
+- Deploy: `npx wrangler@4 deploy` in `worker/`. The key is the Worker secret `GIPHY_API_KEY`.
 
 ## Power-ups
 
@@ -109,6 +118,7 @@ Then open <http://localhost:8862>.
 - `js/audio.js`, `sounds/`, `music/`: sound effects, Mr. Bruno's voice and the mode music
 - `js/deck.js`: the demo question deck
 - `fonts/`: Grandstander and Nunito, self-hosted
+- `worker/`: the GIPHY search proxy (Cloudflare Worker)
 - `Niepotrzebne/`: dev server, headless screenshot and physics simulation scripts, the sound specs
 
 ## Credits
@@ -121,6 +131,7 @@ Then open <http://localhost:8862>.
   - Ballz Drop: ["Little Party"](https://opengameart.org/content/little-party) by Snabisch, CC BY 3.0
 - Mr. Bruno's voice: generated with Gemini text-to-speech (voice Leda).
 - Sounds: rendered with [earshot](https://github.com/Leonxlnx/earshot) from public-domain recordings, free to use without credit (specs in `Niepotrzebne/sfx/`).
+- GIF search powered by [GIPHY](https://giphy.com).
 - Demo deck GIFs from Wikimedia Commons:
   - [Newton's cradle](https://commons.wikimedia.org/wiki/File:Newtons_cradle_animation_book_2.gif) by DemonDeLuxe (Dominique Toussaint), CC BY-SA 3.0
   - [Race horse](https://commons.wikimedia.org/wiki/File:Muybridge_race_horse_animated.gif) by Eadweard Muybridge, public domain
