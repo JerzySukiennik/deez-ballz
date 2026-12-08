@@ -1,12 +1,13 @@
 // Deez Ballz: board geometry, peg layouts, bucket rolls and ball physics.
-import { shuffle } from './util.js';
+import { shuffle, mulberry32 } from './util.js';
 
-export const W = 560;
+export const W = 640;
 export const H = 720;
-export const FR = 24;
+export const FR = 18;
 export const ZONE_H = 56;
-export const BUCKET_H = 76;
-export const BALL_R = 12;
+export const BUCKET_H = 84;
+export const LID_Y = H - BUCKET_H;
+export const BALL_R = 13;
 export const PEG_R = 7;
 export const PEG_POINTS = { normal: 1, silver: 2, gold: 3, solid: 0 };
 
@@ -15,8 +16,10 @@ export const PHYS = {
   g: 950,
   air: 0.1,
   ePeg: 0.6,
-  eBumper: 0.6,
+  eWedge: 0.55,
   eWall: 0.5,
+  eLid: 0.62,
+  eFloor: 0.32,
   keepT: 0.95,
   vmax: 720,
 };
@@ -29,15 +32,16 @@ export function roundSpec(round) {
 
 export function buildGrid(spec) {
   const sx = W / spec.cols;
-  const sy = sx * 0.86;
-  const top = ZONE_H + 44;
-  const bottom = H - BUCKET_H - 46;
-  const span = (spec.rows - 1) * sy;
+  const sy = sx * 0.84;
+  const top = ZONE_H + 46;
+  const bottom = LID_Y - 52;
+  const rows = Math.min(spec.rows, Math.floor((bottom - top) / sy) + 1);
+  const span = (rows - 1) * sy;
   const y0 = top + Math.max(0, (bottom - top - span) / 2);
-  const br = Math.min(sx * 0.42, sx - PEG_R - 2 * BALL_R - 8);
+  const depth = Math.min(sx * 0.42, sx - PEG_R - 2 * BALL_R - 10);
   const pegs = [];
-  const bumpers = [];
-  for (let r = 0; r < spec.rows; r++) {
+  const wedges = [];
+  for (let r = 0; r < rows; r++) {
     const y = y0 + r * sy;
     const odd = r % 2 === 1;
     const n = odd ? spec.cols - 1 : spec.cols;
@@ -48,9 +52,12 @@ export function buildGrid(spec) {
         s: 1, ox: 0, oy: 0, wob: 0,
       });
     }
-    if (odd) bumpers.push({ x: 0, y, r: br, side: -1, s: 1 }, { x: W, y, r: br, side: 1, s: 1 });
+    if (odd) {
+      const hh = sy * 0.56;
+      wedges.push({ side: -1, x: 0, y, d: depth, hh, s: 1, wob: 0 }, { side: 1, x: W, y, d: depth, hh, s: 1, wob: 0 });
+    }
   }
-  return { spec, sx, sy, y0, y1: y0 + span, pegs, bumpers };
+  return { spec, sx, sy, y0, y1: y0 + span, rows, pegs, wedges };
 }
 
 const SOLID = [1, 2, 3, 3, 4, 4, 5, 5, 6, 6];
@@ -72,27 +79,44 @@ export function rollTypes(grid, round, rng = Math.random) {
   return types;
 }
 
-export function rollBuckets(count, nColors, rng = Math.random) {
+export function rollBuckets(count, nColors, rng = Math.random, stars = 0) {
   const values = shuffle(Array.from({ length: count }, (_, i) => (i + 1) * 10), rng);
   const colors = shuffle(Array.from({ length: nColors }, (_, i) => i), rng);
-  return values.map((value, i) => ({ value, color: colors[i % nColors] }));
+  const out = values.map((value, i) => ({ value, color: colors[i % nColors], stars: 0 }));
+  const picks = shuffle(out.map((_, i) => i), rng).slice(0, Math.min(stars, count));
+  for (const i of picks) {
+    const r = rng();
+    out[i].stars = r < 0.5 ? 1 : r < 0.85 ? 2 : 3;
+  }
+  return out;
+}
+
+export function bucketAt(x, n) {
+  return Math.max(0, Math.min(n - 1, Math.floor(x / (W / n))));
 }
 
 export class Ball {
-  constructor(x, y, rng, opts = {}) {
+  constructor(x, y, seed, opts = {}) {
+    this.rng = mulberry32(seed >>> 0);
     this.x = x;
     this.y = y;
-    this.vx = (rng() - 0.5) * 16;
-    this.vy = 0;
-    this.r = opts.r || BALL_R;
-    this.e = opts.e || 1;
-    this.rng = rng;
+    this.vx = (this.rng() - 0.5) * 16;
+    this.vy = opts.vy || 0;
+    this.r0 = opts.r || BALL_R;
+    this.r = this.r0;
+    this.eMul = 1;
+    this.bonk = !!opts.bonk;
+    this.grow = !!opts.grow;
+    this.cling = opts.cling ?? null;
+    this.owner = opts.owner ?? null;
     this.t = 0;
     this.acc = 0;
     this.best = y;
     this.stall = 0;
     this.done = false;
     this.bucket = -1;
+    this.inBucket = -1;
+    this.rest = 0;
     this.pegPts = 0;
     this.hits = 0;
   }
@@ -126,9 +150,32 @@ function collide(b, cx, cy, rr, e) {
   return -vn;
 }
 
-export function stepBall(b, grid, nBuckets, events) {
+function collideSeg(b, ax, ay, bx, by, thick, e) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const L2 = vx * vx + vy * vy;
+  let t = L2 > 0 ? ((b.x - ax) * vx + (b.y - ay) * vy) / L2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return collide(b, ax + vx * t, ay + vy * t, b.r + thick, e);
+}
+
+export function lidBlocks(lid, b) {
+  if (!lid) return false;
+  if (lid.kind === 'bouncer') return b.owner !== lid.owner;
+  return true;
+}
+
+export function stepBall(b, world, events) {
   const dt = PHYS.dt;
+  const { grid, buckets } = world;
+  const n = buckets.length;
+  const bw = W / n;
   b.vy += PHYS.g * dt;
+  if (b.cling != null && b.inBucket < 0) {
+    const tx = (b.cling + 0.5) * bw;
+    const pull = Math.max(-280, Math.min(280, (tx - b.x) * 2.4));
+    b.vx += pull * dt;
+  }
   const damp = 1 - PHYS.air * dt;
   b.vx *= damp;
   b.vy *= damp;
@@ -136,19 +183,49 @@ export function stepBall(b, grid, nBuckets, events) {
   b.y += b.vy * dt;
   b.t += dt;
 
+  if (b.inBucket >= 0) {
+    const x0 = b.inBucket * bw + 4 + b.r;
+    const x1 = (b.inBucket + 1) * bw - 4 - b.r;
+    if (b.x < x0) {
+      b.x = x0;
+      if (b.vx < 0) b.vx = -b.vx * 0.4;
+    } else if (b.x > x1) {
+      b.x = x1;
+      if (b.vx > 0) b.vx = -b.vx * 0.4;
+    }
+    const floor = H - 10 - b.r;
+    if (b.y > floor) {
+      b.y = floor;
+      if (b.vy > 60) events.push({ kind: 'thunk', ball: b, imp: b.vy });
+      b.vy = b.vy > 0 ? -b.vy * PHYS.eFloor : b.vy;
+      b.vx *= 0.9;
+    }
+    b.rest += dt;
+    if (b.rest > 0.85) {
+      b.done = true;
+      events.push({ kind: 'settled', ball: b });
+    }
+    return;
+  }
+
+  const e = b.eMul;
   const pegs = grid.pegs;
   for (let i = 0; i < pegs.length; i++) {
     const p = pegs[i];
     if (!p.alive) continue;
-    const imp = collide(b, p.x, p.y, b.r + p.r, PHYS.ePeg * b.e);
+    const imp = collide(b, p.x, p.y, b.r + p.r, PHYS.ePeg * e);
     if (imp > 0) {
       if (p.type !== 'solid') p.alive = false;
+      if (b.bonk) b.eMul = Math.min(1.45, b.eMul + 0.07);
+      if (b.grow && p.type !== 'solid') b.r = Math.min(b.r0 * 2.2, b.r * 1.07);
       events.push({ kind: 'peg', peg: p, ball: b, imp });
     }
   }
-  for (const q of grid.bumpers) {
-    const imp = collide(b, q.x, q.y, b.r + q.r, PHYS.eBumper * b.e);
-    if (imp > 0) events.push({ kind: 'bumper', bumper: q, ball: b, imp });
+  for (const q of grid.wedges) {
+    const tip = q.x - q.side * q.d;
+    let imp = collideSeg(b, q.x, q.y - q.hh, tip, q.y, 0, PHYS.eWedge * e);
+    imp += collideSeg(b, tip, q.y, q.x, q.y + q.hh, 0, PHYS.eWedge * e);
+    if (imp > 0) events.push({ kind: 'wedge', wedge: q, ball: b, imp });
   }
   if (b.x < b.r) {
     b.x = b.r;
@@ -157,10 +234,29 @@ export function stepBall(b, grid, nBuckets, events) {
     b.x = W - b.r;
     if (b.vx > 0) b.vx = -b.vx * PHYS.eWall;
   }
+  if (b.y < b.r - ZONE_H) {
+    b.y = b.r - ZONE_H;
+    if (b.vy < 0) b.vy = -b.vy * 0.5;
+  }
 
+  if (b.y + b.r > LID_Y - 6) {
+    for (let i = 1; i < n; i++) {
+      const x = i * bw;
+      const imp = collideSeg(b, x, LID_Y, x, H, 3, 0.4 * e);
+      if (imp > 0) events.push({ kind: 'divider', ball: b, imp });
+    }
+    for (let i = 0; i < n; i++) {
+      const lid = buckets[i].lid;
+      if (!lidBlocks(lid, b)) continue;
+      const imp = collideSeg(b, i * bw + 4, LID_Y, (i + 1) * bw - 4, LID_Y, 2, PHYS.eLid * e);
+      if (imp > 0) events.push({ kind: 'lid', bucket: i, lid, ball: b, imp });
+    }
+  }
+
+  const vmax = b.bonk ? 900 : PHYS.vmax;
   const sp = Math.hypot(b.vx, b.vy);
-  if (sp > PHYS.vmax) {
-    const k = PHYS.vmax / sp;
+  if (sp > vmax) {
+    const k = vmax / sp;
     b.vx *= k;
     b.vy *= k;
   }
@@ -176,10 +272,43 @@ export function stepBall(b, grid, nBuckets, events) {
     }
   }
 
-  if (b.y + b.r >= H - BUCKET_H || b.t > 25) {
-    b.done = true;
-    b.y = Math.min(b.y, H - BUCKET_H - b.r);
-    b.bucket = Math.max(0, Math.min(nBuckets - 1, Math.floor(b.x / (W / nBuckets))));
-    events.push({ kind: 'land', ball: b, bucket: b.bucket });
+  const idx = bucketAt(b.x, n);
+  if (b.y - b.r * 0.3 > LID_Y && !lidBlocks(buckets[idx].lid, b)) {
+    b.inBucket = idx;
+    b.bucket = idx;
+    events.push({ kind: 'land', ball: b, bucket: idx });
+  } else if (b.t > 22) {
+    let best = -1;
+    for (let i = 0; i < n; i++) {
+      if (lidBlocks(buckets[i].lid, b)) continue;
+      if (best < 0 || Math.abs((i + 0.5) * bw - b.x) < Math.abs((best + 0.5) * bw - b.x)) best = i;
+    }
+    if (best < 0) best = idx;
+    b.x = (best + 0.5) * bw;
+    b.y = LID_Y + b.r;
+    b.vx = 0;
+    b.vy = 60;
+    b.inBucket = best;
+    b.bucket = best;
+    events.push({ kind: 'land', ball: b, bucket: best });
   }
+}
+
+export function predict(grid, buckets, x, seed, opts = {}) {
+  const world = {
+    grid: { ...grid, pegs: grid.pegs.map(p => ({ ...p })) },
+    buckets: buckets.map(b => ({ lid: b.lid ? { ...b.lid } : null })),
+  };
+  const b = new Ball(x, ZONE_H / 2, seed, opts);
+  b.x = x + (b.rng() - 0.5) * 2;
+  const ev = [];
+  for (let i = 0; i < 240 * 30 && b.inBucket < 0; i++) {
+    stepBall(b, world, ev);
+    for (const e of ev) {
+      if (e.kind === 'lid' && e.lid.kind === 'glass') world.buckets[e.bucket].lid = null;
+      if (e.kind === 'peg' && e.peg.type !== 'solid') b.pegPts += PEG_POINTS[e.peg.type];
+    }
+    ev.length = 0;
+  }
+  return { bucket: b.bucket, pegPts: b.pegPts };
 }

@@ -15,7 +15,7 @@ page.on('pageerror', e => logs.push(`[pageerror] ${e.message}`));
 await page.exposeFunction('shot', async name => {
   await page.screenshot({ path: `${out.replace(/\.png$/, '')}-${name}.png` });
 });
-await page.goto('http://localhost:8862/', { waitUntil: 'load' });
+await page.goto(process.env.URL || 'http://localhost:8862/', { waitUntil: 'load' });
 await page.waitForTimeout(900);
 if (script) {
   const res = await page.evaluate(`(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms)); const until = async (f, t = 15000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > t) throw new Error('timeout ' + f); await sleep(50); } }; ${script} })()`);

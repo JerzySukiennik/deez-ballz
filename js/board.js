@@ -1,6 +1,6 @@
-// Deez Ballz: the board (canvas renderer, animations, aiming, drops and attract mode).
-import { W, H, FR, ZONE_H, BUCKET_H, PHYS, PEG_POINTS, roundSpec, buildGrid, rollTypes, rollBuckets, Ball, stepBall } from './engine.js';
-import { THEMES, TEAM_COLORS, rr, circle, text, fitText } from './themes.js';
+// Deez Ballz: the board (canvas renderer, animations, aiming, drops, power-up effects and attract mode).
+import { W, H, FR, ZONE_H, BUCKET_H, LID_Y, BALL_R, PHYS, PEG_POINTS, roundSpec, buildGrid, rollTypes, rollBuckets, bucketAt, lidBlocks, Ball, stepBall, predict } from './engine.js';
+import { THEMES, TEAM_COLORS, FONT, LIP, rr, circle, text, fitText, sparkle, drawSkin } from './themes.js';
 import { ease, clamp, lerp, mulberry32 } from './util.js';
 
 const PAD = 14;
@@ -9,6 +9,10 @@ const VY = -FR - PAD;
 const VW = W + 2 * (FR + PAD);
 const VH = H + 2 * (FR + PAD) + 10;
 const PEG_SPRITE = 30;
+const TAU = Math.PI * 2;
+const STEER_IMP = 470;
+
+export const VIEW = { VW, VH };
 
 export class Board {
   constructor(canvas, hooks = {}) {
@@ -28,15 +32,26 @@ export class Board {
     this.floaters = [];
     this.pops = [];
     this.balls = [];
-    this.sinking = [];
+    this.bolts = [];
+    this.rockets = [];
     this.grid = null;
     this.buckets = [];
     this.round = 1;
-    this.zones = { on: false, count: 7, hover: -1, a: 0, hot: [] };
-    this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false };
+    this.zones = { on: false, count: 7, hover: -1, a: 0, hot: [], locked: [], need: 1 };
+    this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false, badge: '', badgeA: 0 };
     this.banner = null;
     this.teamBall = null;
     this.lens = null;
+    this.cam = { z: 1, x: W / 2, y: H / 2, dim: 0 };
+    this.sling = null;
+    this.frozen = false;
+    this.chimneys = [];
+    this.mac = null;
+    this.disco = null;
+    this.preds = null;
+    this.pick = null;
+    this.tap = null;
+    this.drops = null;
     this.shake = 0;
     this.wobbly = false;
     this.attract = false;
@@ -59,6 +74,14 @@ export class Board {
     if (this.hooks.sound) this.hooks.sound(name, opts);
   }
 
+  get world() {
+    return { grid: this.grid, buckets: this.buckets };
+  }
+
+  get midY() {
+    return this.grid ? (this.grid.y0 + this.grid.y1) / 2 : H / 2;
+  }
+
   resize(w, h) {
     const k = Math.max(0.1, Math.min(w / VW, h / VH));
     const cssW = Math.floor(VW * k);
@@ -68,7 +91,7 @@ export class Board {
     this.cssH = cssH;
     this.scale = cssW / VW;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const budget = 2.6e6;
+    const budget = 2.8e6;
     if (cssW * cssH * dpr * dpr > budget) dpr = Math.sqrt(budget / (cssW * cssH));
     this.px = this.scale * dpr;
     this.canvas.width = Math.round(cssW * dpr);
@@ -91,7 +114,11 @@ export class Board {
   }
 
   view(g, ox = 0, oy = 0) {
-    g.setTransform(this.px, 0, 0, this.px, (-VX + ox) * this.px, (-VY + oy) * this.px);
+    const z = this.cam.z;
+    const px = this.px;
+    const e = px * (z * (ox - VX) + (1 - z) * (this.cam.x - VX));
+    const f = px * (z * (oy - VY) + (1 - z) * (this.cam.y - VY));
+    g.setTransform(px * z, 0, 0, px * z, e, f);
   }
 
   paintStatic() {
@@ -99,15 +126,13 @@ export class Board {
     const g = this.static.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.static.width, this.static.height);
-    this.view(g);
+    g.setTransform(this.px, 0, 0, this.px, -VX * this.px, -VY * this.px);
     const t = this.theme;
     t.drawFrame(g);
     g.save();
-    rr(g, 0, 0, W, H, 18);
+    rr(g, 0, 0, W, H, 16);
     g.clip();
     t.drawSurface(g);
-    g.fillStyle = t.base;
-    g.fillRect(0, H - BUCKET_H, W, BUCKET_H);
     g.restore();
   }
 
@@ -129,8 +154,9 @@ export class Board {
     return this.sprite('peg:' + type, PEG_SPRITE, g => this.theme.drawPeg(g, type, 7));
   }
 
-  ballSprite(color, r) {
-    return this.sprite(`ball:${color}:${r}`, r * 3, g => this.theme.drawBall(g, color, r));
+  ballSprite(color, r, skin = '') {
+    const rq = Math.max(4, Math.round(r));
+    return this.sprite(`ball:${skin}:${color}:${rq}`, rq * 3.2, g => drawSkin(g, skin, color, rq, this.theme));
   }
 
   blit(g, s, x, y, k = 1) {
@@ -178,9 +204,10 @@ export class Board {
 
   needsFrame() {
     return (
-      this.attract || this.balls.length > 0 || this.tweens.length > 0 || this.parts.length > 0 ||
-      this.floaters.length > 0 || this.pops.length > 0 || this.sinking.length > 0 || this.zones.on ||
-      this.counter.bump > 0.01 || this.shake > 0.01 || this.wobbly || this.buckets.some(b => b.flash > 0 || b.bump > 0.01)
+      this.attract || this.balls.length > 0 || this.tweens.length > 0 || this.parts.length > 0 || this.bolts.length > 0 ||
+      this.floaters.length > 0 || this.pops.length > 0 || this.rockets.length > 0 || this.zones.on || this.pick || this.tap ||
+      this.sling || this.mac || this.chimneys.length || this.counter.bump > 0.01 || this.shake > 0.01 || this.wobbly ||
+      this.buckets.some(b => b.flash > 0 || b.bump > 0.01)
     );
   }
 
@@ -200,15 +227,27 @@ export class Board {
     this.floaters = [];
     this.pops = [];
     this.balls = [];
-    this.sinking = [];
+    this.bolts = [];
+    this.rockets = [];
     this.banner = null;
     this.teamBall = null;
     this.lens = null;
+    this.cam = { z: 1, x: W / 2, y: H / 2, dim: 0 };
+    this.sling = null;
+    this.frozen = false;
+    this.chimneys = [];
+    this.mac = null;
+    this.disco = null;
+    this.preds = null;
+    this.pick = null;
+    this.tap = null;
+    this.drops = null;
     this.zones.on = false;
     this.zones.a = 0;
     this.zones.hover = -1;
+    this.zones.locked = [];
     this.aimResolve = null;
-    this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false };
+    this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false, badge: '', badgeA: 0 };
     this.paused = false;
     if (this.grid) {
       for (const p of this.grid.pegs) {
@@ -220,12 +259,20 @@ export class Board {
     this.wake();
   }
 
+  newBuckets(round, rise, glass) {
+    const spec = roundSpec(round);
+    return rollBuckets(spec.buckets, this.theme.buckets.length, this.rng).map(b => ({
+      ...b, rise, lab: rise, flash: 0, bump: 0, lid: glass ? { kind: 'glass' } : null, glassA: rise,
+      flag: null, disco: 0, call: null, hot: 0, starA: 1,
+    }));
+  }
+
   layoutInstant(round) {
     this.round = round;
     this.grid = buildGrid(roundSpec(round));
     const types = rollTypes(this.grid, round, this.rng);
     this.grid.pegs.forEach((p, i) => (p.type = types[i]));
-    this.buckets = rollBuckets(this.grid.spec.buckets, this.theme.buckets.length, this.rng).map(b => ({ ...b, rise: 1, lab: 1, flash: 0, bump: 0 }));
+    this.buckets = this.newBuckets(round, 1, true);
     this.draw();
   }
 
@@ -244,18 +291,36 @@ export class Board {
       }
     }
 
-    if (this.balls.length && this.grid) {
+    if (this.balls.length && this.grid && !this.frozen) {
       const ev = [];
-      for (const b of this.balls) {
+      const world = this.world;
+      outer: for (const b of this.balls) {
+        if (b.script) continue;
         b.acc += dt;
         while (b.acc >= PHYS.dt && !b.done) {
-          stepBall(b, this.grid, this.buckets.length, ev);
+          stepBall(b, world, ev);
           b.acc -= PHYS.dt;
+          if (b.steer && !b.steered && b.inBucket < 0 && b.y > this.midY) {
+            b.steered = true;
+            b.acc = 0;
+            this.startSteer(b);
+            break outer;
+          }
+          if (b.chonk && !b.chonked && b.y > this.grid.y0 + this.grid.sy * 0.6) {
+            b.chonked = true;
+            b.acc = 0;
+            this.chonk(b);
+            break;
+          }
         }
+        if (b.tesla && b.inBucket < 0 && !b.done) this.teslaZap(b, dt);
       }
       for (const e of ev) this.handle(e);
       this.balls = this.balls.filter(b => !b.done);
     }
+
+    if (this.mac) this.updateMac(dt);
+    if (this.rockets.length) this.updateRockets(dt);
 
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i];
@@ -272,21 +337,28 @@ export class Board {
       p.rot += p.vr * dt;
     }
     for (let i = 0; i < this.floaters.length; i++) {
-      if ((this.floaters[i].t += dt) > 0.8) this.floaters.splice(i--, 1);
+      const f = this.floaters[i];
+      if ((f.t += dt) > (f.life || 0.8)) this.floaters.splice(i--, 1);
     }
     for (let i = 0; i < this.pops.length; i++) {
       if ((this.pops[i].t += dt) > 0.24) this.pops.splice(i--, 1);
     }
-    for (let i = 0; i < this.sinking.length; i++) {
-      if ((this.sinking[i].t += dt) > 0.32) this.sinking.splice(i--, 1);
+    for (let i = 0; i < this.bolts.length; i++) {
+      if ((this.bolts[i].t += dt) > 0.22) this.bolts.splice(i--, 1);
     }
 
     const z = this.zones;
     if (z.on) {
       for (let i = 0; i < z.count; i++) {
-        const target = i === z.hover ? 1 : 0;
+        const target = i === z.hover || z.locked.includes(i) ? 1 : 0;
         z.hot[i] = lerp(z.hot[i] || 0, target, 1 - Math.exp(-dt * 18));
       }
+    }
+    if (this.pick) {
+      this.buckets.forEach((b, i) => {
+        const target = i === this.pick.hover ? 1 : 0;
+        b.hot = lerp(b.hot || 0, target, 1 - Math.exp(-dt * 16));
+      });
     }
 
     const decay = Math.exp(-dt * 9);
@@ -304,16 +376,43 @@ export class Board {
           wob = true;
         } else p.wob = 0;
       }
-      for (const q of this.grid.bumpers) {
+      for (const q of this.grid.wedges) {
         if (q.wob > 0.01) {
           q.wob *= Math.exp(-dt * 10);
           wob = true;
         } else q.wob = 0;
       }
     }
+    for (const b of this.buckets) {
+      if (b.lid && b.lid.wob > 0.01) {
+        b.lid.wob *= Math.exp(-dt * 8);
+        wob = true;
+      }
+    }
     this.wobbly = wob;
 
     if (this.attract) this.updateAttract(dt);
+  }
+
+  breakPeg(p, b, source = 'hit') {
+    const t = this.theme;
+    p.alive = false;
+    const pts = PEG_POINTS[p.type];
+    p.s = 0;
+    this.pops.push({ x: p.x + p.ox, y: p.y + p.oy, type: p.type, t: 0 });
+    this.burst(p.x, p.y, 7, [t.shard[p.type]], 'dot', 60, 170, 0.42);
+    this.floaters.push({ x: p.x, y: p.y - 8, str: '+' + pts, color: t.pts[p.type], t: 0 });
+    if (b) {
+      b.pegPts += pts;
+      b.hits++;
+      if (b.owner != null && !b.attract) {
+        this.counter.value += pts;
+        this.counter.shown = this.counter.value;
+        this.counter.bump = 1;
+      }
+    }
+    if (source === 'hit') this.sound('peg', { type: p.type, hits: b ? b.hits : 1 });
+    return pts;
   }
 
   handle(e) {
@@ -326,30 +425,43 @@ export class Board {
         this.sound('solid', { imp: e.imp });
         return;
       }
-      const pts = PEG_POINTS[p.type];
-      p.s = 0;
-      this.pops.push({ x: p.x + p.ox, y: p.y + p.oy, type: p.type, t: 0 });
-      this.burst(p.x, p.y, 7, [t.shard[p.type]], 'dot', 60, 170, 0.42);
-      this.floaters.push({ x: p.x, y: p.y - 8, str: '+' + pts, color: t.pts[p.type], t: 0 });
-      e.ball.pegPts += pts;
-      e.ball.hits++;
-      if (e.ball.owner) {
-        this.counter.value += pts;
-        this.counter.shown = this.counter.value;
-        this.counter.bump = 1;
-      }
-      this.sound('peg', { type: p.type, imp: e.imp, hits: e.ball.hits });
-    } else if (e.kind === 'bumper') {
-      e.bumper.wob = Math.min(1, e.imp / 300);
+      this.breakPeg(p, e.ball);
+    } else if (e.kind === 'wedge') {
+      e.wedge.wob = Math.min(1, e.imp / 300);
       this.sound('bumper', { imp: e.imp });
+    } else if (e.kind === 'divider') {
+      if (e.imp > 120) this.sound('solid', { imp: e.imp * 0.5 });
+    } else if (e.kind === 'lid') {
+      const bk = this.buckets[e.bucket];
+      const lid = e.lid;
+      if (bk.lid !== lid) return;
+      const bw = W / this.buckets.length;
+      const x = e.bucket * bw;
+      if (lid.kind === 'glass') {
+        bk.lid = null;
+        this.shatter(x, bw);
+        this.shake = Math.max(this.shake, 0.4);
+        this.sound('glass');
+      } else if (lid.kind === 'snow') {
+        lid.wob = 1;
+        this.burst(e.ball.x, LID_Y - 6, 10, ['#FFFFFF', '#DCEBFA'], 'dot', 60, 160, 0.5, 80);
+        this.sound('snow');
+      } else {
+        lid.wob = 1;
+        this.sound('bumper', { imp: e.imp });
+      }
     } else if (e.kind === 'land') {
       this.land(e.ball, e.bucket);
+    } else if (e.kind === 'thunk') {
+      if (!e.ball.attract && e.imp > 160) this.sound('thunk', { imp: e.imp });
+    } else if (e.kind === 'settled') {
+      this.settled(e.ball);
     }
   }
 
   burst(x, y, n, colors, shape, vmin, vmax, life, up = 0) {
     for (let i = 0; i < n; i++) {
-      const a = this.rng() * Math.PI * 2;
+      const a = this.rng() * TAU;
       const v = vmin + this.rng() * (vmax - vmin);
       this.parts.push({
         x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up,
@@ -360,27 +472,37 @@ export class Board {
     }
   }
 
+  shatter(x, bw) {
+    const rnd = (a, b) => a + this.rng() * (b - a);
+    for (let i = 0; i < 22; i++) {
+      this.parts.push({
+        x: x + rnd(6, bw - 6), y: LID_Y + rnd(-3, 3), vx: rnd(-160, 160), vy: rnd(-320, -60), g: 1100, drag: 0.8,
+        life: rnd(0.6, 1), t: 0, size: rnd(4, 9), color: i % 3 ? 'rgba(210,240,255,0.95)' : '#FFFFFF', shape: 'shard', rot: rnd(0, 6), vr: rnd(-16, 16),
+      });
+    }
+  }
+
   landFx(cx, top, color, bw) {
     const t = this.theme;
     const pal = [color, ...t.fxColors];
     const rnd = (a, b) => a + this.rng() * (b - a);
     this.parts.push({ x: cx, y: top, vx: 0, vy: 0, g: 0, drag: 0, life: 0.5, t: 0, size: bw * 0.55, color, shape: 'ring', rot: 0, vr: 0 });
     const puff = t.fx === 'snow' ? '#FFFFFF' : color;
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 8; i++) {
       this.parts.push({
-        x: cx + rnd(-bw * 0.32, bw * 0.32), y: top + rnd(-4, 8), vx: rnd(-40, 40), vy: rnd(-260, -120), g: -20, drag: 3.2,
-        life: rnd(0.55, 0.85), t: 0, size: rnd(Math.min(16, bw * 0.16), Math.min(26, bw * 0.26)), color: puff, shape: 'puff', rot: 0, vr: 0,
+        x: cx + rnd(-bw * 0.32, bw * 0.32), y: top + rnd(-4, 8), vx: rnd(-40, 40), vy: rnd(-240, -110), g: -20, drag: 3.2,
+        life: rnd(0.5, 0.8), t: 0, size: rnd(Math.min(14, bw * 0.15), Math.min(24, bw * 0.24)), color: puff, shape: 'puff', rot: 0, vr: 0,
       });
     }
     if (t.fx === 'confetti') {
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 34; i++) {
         this.parts.push({
           x: cx + rnd(-bw * 0.35, bw * 0.35), y: top, vx: rnd(-190, 190), vy: rnd(-620, -280), g: 950, drag: 1.1,
           life: rnd(0.9, 1.5), t: 0, size: rnd(7, 12), color: pal[i % pal.length], shape: 'rect', rot: rnd(0, 6), vr: rnd(-14, 14),
         });
       }
     } else if (t.fx === 'snow') {
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < 30; i++) {
         this.parts.push({
           x: cx + rnd(-bw * 0.35, bw * 0.35), y: top, vx: rnd(-150, 150), vy: rnd(-420, -160), g: 520, drag: 1.4,
           life: rnd(0.9, 1.5), t: 0, size: rnd(2.5, 5.5), color: '#FFFFFF', shape: 'flake', rot: 0, vr: 0,
@@ -393,16 +515,7 @@ export class Board {
         });
       }
     } else {
-      const fy = top - 46;
-      for (let i = 0; i < 38; i++) {
-        const a = (i / 38) * Math.PI * 2 + rnd(-0.05, 0.05);
-        const v = rnd(170, 330);
-        this.parts.push({
-          x: cx, y: fy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 260, drag: 1.8,
-          life: rnd(0.8, 1.2), t: 0, size: rnd(2, 3), color: pal[i % pal.length], shape: 'spark', rot: 0, vr: 0,
-        });
-      }
-      this.parts.push({ x: cx, y: fy, vx: 0, vy: 0, g: 0, drag: 0, life: 0.35, t: 0, size: 30, color: '#FFFFFF', shape: 'flashstar', rot: 0, vr: 0 });
+      this.fireworkBurst(cx, top - 46, pal, 38);
       for (let i = 0; i < 12; i++) {
         this.parts.push({
           x: cx + rnd(-bw * 0.3, bw * 0.3), y: top, vx: rnd(-120, 120), vy: rnd(-420, -220), g: 700, drag: 1,
@@ -412,35 +525,90 @@ export class Board {
     }
   }
 
+  fireworkBurst(x, y, pal, n) {
+    const rnd = (a, b) => a + this.rng() * (b - a);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + rnd(-0.05, 0.05);
+      const v = rnd(170, 330);
+      this.parts.push({
+        x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 260, drag: 1.8,
+        life: rnd(0.8, 1.2), t: 0, size: rnd(2, 3), color: pal[i % pal.length], shape: 'spark', rot: 0, vr: 0,
+      });
+    }
+    this.parts.push({ x, y, vx: 0, vy: 0, g: 0, drag: 0, life: 0.35, t: 0, size: 30, color: '#FFFFFF', shape: 'flashstar', rot: 0, vr: 0 });
+  }
+
   land(b, idx) {
     const bk = this.buckets[idx];
     const bw = W / this.buckets.length;
     const cx = (idx + 0.5) * bw;
-    const top = H - BUCKET_H;
     const color = this.theme.buckets[bk.color % this.theme.buckets.length];
     bk.flash = 1;
     bk.bump = 1;
-    this.sinking.push({ x: b.x, y: b.y, color: b.color, r: b.r, t: 0 });
-    this.landFx(cx, top, color, bw);
+    this.landFx(cx, LID_Y, color, bw);
     this.shake = Math.max(this.shake, b.attract ? 0.25 : 0.7);
     this.sound('land', { value: bk.value, attract: !!b.attract });
     if (b.attract) {
       this.attractDrops++;
       return;
     }
-    const total = b.pegPts + bk.value;
+    const d = this.drops;
+    if (!d || !d.balls.includes(b)) return;
+    d.results.push({ pegPts: b.pegPts, bucket: idx, value: bk.value, stars: bk.stars, popped: !!b.popped, ball: b });
     const c = this.counter;
     const from = c.value;
     c.value += bk.value;
-    c.final = true;
     c.bump = 1.3;
-    this.tween(0.5, k => (c.shown = Math.round(lerp(from, c.value, k))), ease.outCubic).then(() => {
+    this.tween(0.45, k => (c.shown = Math.round(lerp(from, c.value, k))), ease.outCubic).then(() => {
       c.bump = 1.5;
       this.sound('total', { total: c.value });
     });
-    this.wait(1.05).then(() => {
-      if (b.resolve) b.resolve({ pegPts: b.pegPts, bucket: bk.value, total, index: idx, hits: b.hits });
+    if (b.popoff && !b.popped) {
+      d.pending++;
+      this.wait(0.45).then(() => this.popOff(b, idx));
+    }
+  }
+
+  settled(b) {
+    const d = this.drops;
+    if (!d || !d.balls.includes(b)) return;
+    d.pending--;
+    if (d.pending <= 0) this.finishDrop();
+  }
+
+  finishDrop() {
+    const d = this.drops;
+    if (!d || d.finished) return;
+    d.finished = true;
+    this.counter.final = true;
+    this.wait(0.35).then(() => {
+      if (this.drops !== d) return;
+      this.drops = null;
+      const pegPts = d.results.reduce((s, r) => s + r.pegPts, 0) + d.extraPegs;
+      const bucketPts = d.results.reduce((s, r) => s + r.value, 0);
+      d.resolve({ results: d.results, pegPts, bucketPts, total: pegPts + bucketPts });
     });
+  }
+
+  popOff(b, idx) {
+    const bw = W / this.buckets.length;
+    const x = (idx + 0.5) * bw;
+    const nb = new Ball(x, LID_Y - BALL_R - 4, (this.rng() * 2 ** 32) >>> 0, { r: b.r0, owner: b.owner });
+    nb.vx = (this.rng() - 0.5) * 340;
+    nb.vy = -980 - this.rng() * 160;
+    nb.color = b.color;
+    nb.skin = b.skin;
+    nb.popped = true;
+    nb.best = LID_Y;
+    nb.stall = -1.4;
+    this.drops.balls.push(nb);
+    this.balls.push(nb);
+    this.parts.push({ x, y: LID_Y - 12, vx: 0, vy: 0, g: 0, drag: 0, life: 0.4, t: 0, size: 26, color: '#FFFFFF', shape: 'flashstar', rot: 0, vr: 0 });
+    this.parts.push({ x, y: LID_Y - 10, vx: (this.rng() - 0.5) * 120, vy: -700, g: 1300, drag: 0.4, life: 1.1, t: 0, size: 12, color: '#C8925A', shape: 'cork', rot: 0, vr: 14 });
+    this.burst(x, LID_Y - 8, 14, ['#FFFFFF', '#FFF2C4'], 'spark', 120, 300, 0.5, 120);
+    this.shake = Math.max(this.shake, 0.6);
+    this.sound('cork');
+    this.wake();
   }
 
   async roundIntro(round) {
@@ -459,7 +627,7 @@ export class Board {
         const s0 = p.s;
         outs.push(this.tween(0.2, k => (p.s = s0 * (1 - k)), ease.inBack, 0.02 + p.row * 0.025));
       }
-      for (const q of old.bumpers) outs.push(this.tween(0.22, k => (q.s = 1 - k), ease.inCubic));
+      for (const q of old.wedges) outs.push(this.tween(0.22, k => (q.s = 1 - k), ease.inCubic));
       this.buckets.forEach((b, i) => outs.push(this.tween(0.26, k => (b.rise = Math.min(b.rise, 1 - k)), ease.inBack, i * 0.04)));
       await Promise.all(outs);
     }
@@ -469,14 +637,17 @@ export class Board {
       p.type = types[i];
       p.s = 0;
     });
-    this.grid.bumpers.forEach(q => (q.s = 0));
-    this.buckets = rollBuckets(this.grid.spec.buckets, this.theme.buckets.length, this.rng).map(b => ({ ...b, rise: 0, lab: 0, flash: 0, bump: 0 }));
+    this.grid.wedges.forEach(q => (q.s = 0));
+    this.buckets = this.newBuckets(round, 0, true);
     const ins = [bannerIn];
     for (const p of this.grid.pegs) {
       ins.push(this.tween(0.34, k => (p.s = k), ease.outBack, 0.05 + p.row * 0.045 + (Math.abs(p.x - W / 2) / W) * 0.15));
     }
-    for (const q of this.grid.bumpers) ins.push(this.tween(0.4, k => (q.s = k), ease.outBack, 0.1 + (q.y / H) * 0.3));
-    this.buckets.forEach((b, i) => ins.push(this.tween(0.42, k => (b.rise = k), ease.outBack, 0.2 + i * 0.05)));
+    for (const q of this.grid.wedges) ins.push(this.tween(0.4, k => (q.s = k), ease.outBack, 0.1 + (q.y / H) * 0.3));
+    this.buckets.forEach((b, i) => {
+      ins.push(this.tween(0.42, k => (b.rise = k), ease.outBack, 0.2 + i * 0.05));
+      ins.push(this.tween(0.3, k => (b.glassA = k), ease.outCubic, 0.55 + i * 0.05));
+    });
     await Promise.all(ins);
     await this.wait(0.45);
     await this.tween(0.28, k => {
@@ -486,13 +657,13 @@ export class Board {
     this.banner = null;
   }
 
-  async turnIntro(team, round) {
+  async turnIntro(team, round, starBuckets) {
     const g = this.grid;
     const types = rollTypes(g, round, this.rng);
-    const rolls = rollBuckets(this.buckets.length, this.theme.buckets.length, this.rng);
+    const rolls = rollBuckets(this.buckets.length, this.theme.buckets.length, this.rng, starBuckets);
     const cx = W / 2;
     const cy = (g.y0 + g.y1) / 2;
-    const tb = (this.teamBall = { x: cx, y: cy, dx: 0, dy: -(cy + 80), s: 1, sq: 0, r: 60, color: team.color, name: team.name, ring: 0 });
+    const tb = (this.teamBall = { x: cx, y: cy, dx: 0, dy: -(cy + 80), s: 1, sq: 0, r: 64, color: team.color, name: team.name, ring: 0, hint: 0 });
     const lens = (this.lens = { x: cx, y: cy, R: tb.r + 16, L: 0 });
     this.sound('whoosh');
     await this.tween(0.38, k => (tb.dy = -(cy + 80) * (1 - k)), ease.inQuad);
@@ -520,16 +691,51 @@ export class Board {
     this.buckets.forEach((b, i) => {
       const l0 = b.lab;
       jobs.push(
-        this.tween(0.16, k => (b.lab = l0 * (1 - k)), ease.inQuad, 0.12 + i * 0.06).then(() => {
+        this.tween(0.16, k => {
+          b.lab = l0 * (1 - k);
+          b.starA = 1 - k;
+        }, ease.inQuad, 0.12 + i * 0.06).then(() => {
           b.value = rolls[i].value;
           b.color = rolls[i].color;
+          b.stars = rolls[i].stars;
+          b.disco = 0;
+          b.call = null;
           b.flash = Math.max(b.flash, 0.5);
-          return this.tween(0.34, k => (b.lab = k), ease.outBack);
+          return this.tween(0.34, k => {
+            b.lab = k;
+            b.starA = k;
+          }, ease.outBack);
         }),
       );
     });
     await Promise.all(jobs);
-    await this.wait(0.3);
+    await this.wait(0.2);
+  }
+
+  waitTap() {
+    const tb = this.teamBall;
+    if (!tb) return Promise.resolve();
+    this.canvas.style.cursor = 'pointer';
+    this.tween(0.4, k => (tb.hint = k), ease.outCubic);
+    return new Promise(res => {
+      this.tap = { resolve: res };
+      this.wake();
+    });
+  }
+
+  doTap() {
+    if (!this.tap) return false;
+    const r = this.tap.resolve;
+    this.tap = null;
+    this.canvas.style.cursor = '';
+    const tb = this.teamBall;
+    if (tb) {
+      tb.hint = 0;
+      this.tween(0.3, k => (tb.sq = -0.16 * Math.sin(k * Math.PI) * (1 - k * 0.5)));
+    }
+    this.sound('tap');
+    r();
+    return true;
   }
 
   async dismissTeamBall() {
@@ -549,13 +755,16 @@ export class Board {
     await this.dismissTeamBall();
   }
 
-  async aim(color) {
+  async aim(color, opts = {}) {
     await this.dismissTeamBall();
     const z = this.zones;
     z.count = this.grid.spec.zones;
     z.hot = new Array(z.count).fill(0);
     z.hover = -1;
+    z.locked = [];
+    z.need = opts.count || 1;
     z.on = true;
+    this.preds = opts.preds || null;
     this.aimColor = color;
     this.tween(0.36, k => (z.a = k), ease.outBack);
     this.aimReady = this.time + 0.28;
@@ -565,6 +774,14 @@ export class Board {
   }
 
   setHover(i) {
+    if (this.pick) {
+      const n = i < 0 ? -1 : clamp(i, 0, this.buckets.length - 1);
+      if (n >= 0 && !this.pick.allowed(n)) return;
+      if (n !== this.pick.hover && n >= 0) this.sound('tick');
+      this.pick.hover = n;
+      this.wake();
+      return;
+    }
     const z = this.zones;
     if (!z.on || !this.aimResolve) return;
     const n = i < 0 ? -1 : clamp(i, 0, z.count - 1);
@@ -574,40 +791,519 @@ export class Board {
   }
 
   moveHover(d) {
+    if (this.pick) {
+      const n = this.buckets.length;
+      let i = this.pick.hover < 0 ? Math.floor(n / 2) - d : this.pick.hover;
+      for (let k = 0; k < n; k++) {
+        i = (i + d + n) % n;
+        if (this.pick.allowed(i)) break;
+      }
+      this.setHover(i);
+      return;
+    }
     const z = this.zones;
     if (!this.aimResolve) return;
     this.setHover(z.hover < 0 ? Math.floor(z.count / 2) : (z.hover + d + z.count) % z.count);
   }
 
-  pick(i) {
+  choose(i) {
+    if (this.pick) return this.pickBucketAt(i);
     const z = this.zones;
     if (!this.aimResolve || this.time < this.aimReady || i < 0 || i >= z.count) return false;
+    if (z.locked.includes(i) && z.need > 1) return false;
+    z.locked.push(i);
+    this.sound('click');
+    if (z.locked.length < z.need) {
+      z.hover = -1;
+      return true;
+    }
     const r = this.aimResolve;
     this.aimResolve = null;
     z.hover = i;
     this.canvas.style.cursor = '';
+    const picked = z.locked.slice();
     this.tween(0.28, k => (z.a = 1 - k), ease.inCubic).then(() => {
-      if (!this.aimResolve) z.on = false;
+      if (!this.aimResolve) {
+        z.on = false;
+        z.locked = [];
+        this.preds = null;
+      }
     });
-    r(i);
+    r(picked);
     return true;
   }
 
   get aiming() {
-    return !!this.aimResolve;
+    return !!this.aimResolve || !!this.pick;
   }
 
-  drop(zone, team) {
+  pickBucket(color, allowed = () => true) {
+    this.pick = { resolve: null, hover: -1, color, allowed, ready: this.time + 0.2 };
+    this.canvas.style.cursor = 'pointer';
+    this.sound('zones');
+    return new Promise(res => {
+      this.pick.resolve = res;
+      this.wake();
+    });
+  }
+
+  pickBucketAt(i) {
+    const p = this.pick;
+    if (!p || this.time < p.ready || i < 0 || i >= this.buckets.length || !p.allowed(i)) return false;
+    this.pick = null;
+    this.buckets.forEach(b => (b.hot = 0));
+    this.canvas.style.cursor = '';
+    this.buckets[i].bump = 1;
+    this.sound('click');
+    p.resolve(i);
+    return true;
+  }
+
+  cancelPick() {
+    if (!this.pick) return;
+    const p = this.pick;
+    this.pick = null;
+    this.canvas.style.cursor = '';
+    p.resolve(-1);
+  }
+
+  predictions(seeds, opts) {
+    const n = this.grid.spec.zones;
+    const zw = W / n;
+    return Array.from({ length: n }, (_, z) => {
+      const r = predict(this.grid, this.buckets, (z + 0.5) * zw, seeds[z], opts);
+      return { bucket: r.bucket, value: this.buckets[r.bucket].value + r.pegPts };
+    });
+  }
+
+  drop(team, zones, mods = {}) {
     const zw = W / this.zones.count;
-    const b = new Ball((zone + 0.5) * zw + (this.rng() - 0.5) * 2, ZONE_H / 2, this.rng);
-    b.color = team.color;
-    b.owner = team;
-    this.balls.push(b);
-    const c = (this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false });
+    const c = (this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false, badge: '', badgeA: 0 });
     this.tween(0.3, k => (c.a = k), ease.outCubic);
-    this.sound('drop');
+    return new Promise(resolve => {
+      const d = (this.drops = { balls: [], results: [], pending: 0, resolve, extraPegs: 0, finished: false, mods });
+      if (mods.bruno) {
+        d.pending = 1;
+        this.startBruno(team, (zones[0] + 0.5) * zw, d);
+        return;
+      }
+      zones.forEach((zone, k) => {
+        const x = (zone + 0.5) * zw;
+        const seed = mods.seeds ? mods.seeds[zone] : (this.rng() * 2 ** 32) >>> 0;
+        const b = new Ball(x, ZONE_H / 2, seed, { r: mods.smol ? 8 : BALL_R, bonk: mods.bonk, grow: mods.snowball, cling: mods.cling, owner: team.id });
+        b.x = x + (b.rng() - 0.5) * 2;
+        b.color = team.color;
+        b.skin = mods.unboxing ? 'gift' : mods.snowball ? 'snow' : mods.tesla ? 'tesla' : '';
+        b.tesla = !!mods.tesla;
+        b.zapT = 0.3;
+        b.zaps = 0;
+        b.steer = !!mods.steer && k === 0;
+        b.chonk = !!mods.chonk;
+        b.popoff = !!mods.popoff;
+        b.team = team;
+        d.balls.push(b);
+        d.pending++;
+        if (mods.chimney) {
+          this.startChimney(b, k * 0.25);
+        } else if (k > 0) {
+          b.script = true;
+          this.wait(0.22 * k).then(() => (b.script = false));
+          this.balls.push(b);
+        } else this.balls.push(b);
+      });
+      this.sound('drop');
+      this.wake();
+    });
+  }
+
+  showCounter(value, badge = '') {
+    const c = (this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false, badge: '', badgeA: 0 });
+    this.tween(0.3, k => (c.a = k), ease.outCubic);
+    return this.setCounter(value, badge);
+  }
+
+  setCounter(value, badge = '') {
+    const c = this.counter;
+    const from = c.shown;
+    c.value = value;
+    c.badge = badge;
+    c.final = true;
+    if (badge) this.tween(0.4, k => (c.badgeA = k), ease.outBack);
+    this.tween(0.5, k => (c.shown = Math.round(lerp(from, value, k))), ease.outCubic).then(() => {
+      c.bump = 1.5;
+      this.sound('total', { total: value });
+    });
+    return this.wait(0.75);
+  }
+
+  startChimney(b, delay) {
+    const g = this.grid;
+    const exitY = g.y0 + (g.y1 - g.y0) * 0.5;
+    const ch = { x: b.x, top: -6, bottom: exitY - 10, a: 0, w: Math.min(56, W / this.zones.count - 8) };
+    this.chimneys.push(ch);
+    b.script = true;
+    b.hidden = true;
+    this.tween(0.3, k => (ch.a = k), ease.outBack, delay).then(async () => {
+      this.sound('chimney');
+      await this.wait(0.45);
+      b.x = ch.x;
+      b.y = exitY + 4;
+      b.best = b.y;
+      b.vy = 260;
+      b.vx = (b.rng() - 0.5) * 60;
+      b.hidden = false;
+      b.script = false;
+      this.balls.push(b);
+      this.burst(ch.x, exitY, 10, ['#8A5A44', '#C8C8C8'], 'dot', 60, 160, 0.45, 40);
+      await this.wait(0.5);
+      await this.tween(0.3, k => (ch.a = 1 - k), ease.inCubic);
+      this.chimneys = this.chimneys.filter(c => c !== ch);
+    });
+  }
+
+  async chonk(b) {
+    b.script = true;
+    this.sound('grow');
+    const g = this.grid;
+    const x0 = b.x, y0 = b.y, r0 = b.r;
+    const cx = W / 2, cy = (g.y0 + g.y1) / 2;
+    const R = Math.min(W * 0.46, (g.y1 - g.y0) * 0.62);
+    const eat = () => {
+      for (const p of g.pegs) {
+        if (!p.alive || p.type === 'solid') continue;
+        if (Math.hypot(p.x - b.x, p.y - b.y) < b.r + p.r) this.breakPeg(p, b, 'chonk');
+      }
+      for (const q of g.wedges) if (Math.abs(q.x - b.x) < b.r && Math.abs(q.y - b.y) < b.r) q.wob = 1;
+    };
+    let ticks = 0;
+    await this.tween(1.0, k => {
+      b.x = lerp(x0, cx, k);
+      b.y = lerp(y0, cy, k);
+      b.r = lerp(r0, R, k);
+      eat();
+      if (++ticks % 4 === 0) this.shake = Math.max(this.shake, 0.3);
+    }, ease.inOutCubic);
+    this.sound('peg', { type: 'gold', hits: 12 });
+    this.shake = 1;
+    await this.wait(0.35);
+    const open = this.buckets.map((bk, i) => i).filter(i => !lidBlocks(this.buckets[i].lid && this.buckets[i].lid.kind === 'bouncer' ? this.buckets[i].lid : null, b));
+    const target = open[Math.floor(this.rng() * open.length)] ?? 0;
+    const bw = W / this.buckets.length;
+    const tx = (target + 0.5) * bw;
+    await this.tween(0.5, k => (b.r = lerp(R, r0, k)), ease.inBack);
+    const sx = b.x, sy = b.y;
+    const ty = LID_Y - r0 - 6;
+    this.sound('whoosh');
+    await this.tween(0.6, k => {
+      b.x = lerp(sx, tx, k);
+      b.y = lerp(sy, ty, k) - Math.sin(k * Math.PI) * 120;
+    }, ease.inOutCubic);
+    const bk = this.buckets[target];
+    if (bk.lid) {
+      if (bk.lid.kind === 'glass') {
+        this.shatter(target * bw, bw);
+        this.sound('glass');
+      }
+      bk.lid = null;
+    }
+    b.vx = 0;
+    b.vy = 420;
+    b.best = b.y;
+    b.script = false;
+  }
+
+  teslaZap(b, dt) {
+    b.zapT -= dt;
+    if (b.zapT > 0 || b.zaps >= 10) return;
+    let best = null;
+    let bd = 105;
+    for (const p of this.grid.pegs) {
+      if (!p.alive || p.type === 'solid') continue;
+      const d = Math.hypot(p.x - b.x, p.y - b.y);
+      if (d < bd && d > b.r + p.r + 2) {
+        bd = d;
+        best = p;
+      }
+    }
+    if (!best) {
+      b.zapT = 0.05;
+      return;
+    }
+    b.zapT = 0.16;
+    b.zaps++;
+    this.bolts.push({ pts: this.boltPath(b.x, b.y, best.x, best.y), t: 0 });
+    this.breakPeg(best, b, 'zap');
+    this.sound('zap');
+  }
+
+  boltPath(x0, y0, x1, y1) {
+    const pts = [[x0, y0]];
+    const n = 6;
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    for (let i = 1; i < n; i++) {
+      const k = i / n;
+      const j = (this.rng() - 0.5) * 18;
+      pts.push([x0 + dx * k + nx * j, y0 + dy * k + ny * j]);
+    }
+    pts.push([x1, y1]);
+    return pts;
+  }
+
+  startSteer(b) {
+    this.frozen = true;
+    const cam = this.cam;
+    const s = (this.sling = { ball: b, px: null, py: null, down: false, a: 0, ready: false, t0: this.time, released: false });
+    this.sound('freeze');
+    this.tween(0.6, k => {
+      cam.x = lerp(W / 2, b.x, k);
+      cam.y = lerp(H / 2, b.y, k);
+      cam.z = lerp(1, 1.75, k);
+      cam.dim = k;
+      s.a = k;
+    }, ease.inOutCubic).then(() => (s.ready = true));
+    this.canvas.style.cursor = 'crosshair';
+    this.steerTimer = this.wait(12).then(() => {
+      if (this.sling === s && !s.released) this.releaseSling(true);
+    });
+  }
+
+  slingVector() {
+    const s = this.sling;
+    if (!s || s.px == null) return null;
+    const dx = s.px - s.ball.x;
+    const dy = s.py - s.ball.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 6) return null;
+    const pull = Math.min(d, 150);
+    const k = pull / d;
+    return { dx: dx * k, dy: dy * k, power: pull / 150 };
+  }
+
+  async releaseSling(timeout = false) {
+    const s = this.sling;
+    if (!s || s.released) return;
+    s.released = true;
+    const v = timeout ? null : this.slingVector();
+    const b = s.ball;
+    if (v) {
+      const imp = STEER_IMP * v.power;
+      const len = Math.hypot(v.dx, v.dy);
+      b.vx = -(v.dx / len) * imp + b.vx * 0.3;
+      b.vy = -(v.dy / len) * imp + b.vy * 0.3;
+      this.sound('fling', { power: v.power });
+    }
+    this.canvas.style.cursor = '';
+    const cam = this.cam;
+    const z0 = cam.z, x0 = cam.x, y0 = cam.y;
+    this.frozen = false;
+    await this.tween(0.45, k => {
+      cam.z = lerp(z0, 1, k);
+      cam.x = lerp(x0, W / 2, k);
+      cam.y = lerp(y0, H / 2, k);
+      cam.dim = 1 - k;
+      s.a = 1 - k;
+    }, ease.inOutCubic);
+    if (this.sling === s) this.sling = null;
+  }
+
+  startBruno(team, x, d) {
+    this.mac = { x, y: -20, vy: 120, w: 104, lid: 0, team, d, pegs: 0, landed: false, rings: [], count: 0 };
+    this.sound('whoosh');
+    this.shake = 0.5;
     this.wake();
-    return new Promise(res => (b.resolve = res));
+  }
+
+  updateMac(dt) {
+    const m = this.mac;
+    if (m.landed) {
+      for (const r of m.rings) r.t += dt;
+      m.rings = m.rings.filter(r => r.t < 1.2);
+      return;
+    }
+    m.vy = Math.min(m.vy + 900 * dt, 620);
+    m.y += m.vy * dt;
+    for (const p of this.grid.pegs) {
+      if (!p.alive) continue;
+      if (Math.abs(p.x - m.x) < m.w / 2 + p.r && p.y < m.y + 8 && p.y > m.y - 30) {
+        p.alive = false;
+        const pts = PEG_POINTS[p.type];
+        p.s = 0;
+        this.pops.push({ x: p.x, y: p.y, type: p.type, t: 0 });
+        this.burst(p.x, p.y, 9, [this.theme.shard[p.type], '#FFFFFF'], 'dot', 80, 220, 0.5);
+        this.floaters.push({ x: p.x, y: p.y - 10, str: 'Bruno', color: '#FFFFFF', t: 0, size: 18 });
+        m.pegs += pts;
+        m.count++;
+        this.counter.value += pts;
+        this.counter.shown = this.counter.value;
+        this.counter.bump = 1;
+        this.shake = Math.max(this.shake, 0.35);
+        if (this.hooks.bruno) this.hooks.bruno(m.count);
+      }
+    }
+    for (const q of this.grid.wedges) if (Math.abs(q.y - m.y) < 20 && Math.abs(q.x - m.x) < m.w / 2 + q.d) q.wob = 1;
+    const n = this.buckets.length;
+    const idx = bucketAt(m.x, n);
+    const bk = this.buckets[idx];
+    if (m.y >= LID_Y - 8) {
+      m.y = LID_Y - 8;
+      m.landed = true;
+      if (bk.lid) {
+        if (bk.lid.kind === 'glass') {
+          this.shatter(idx * (W / n), W / n);
+          this.sound('glass');
+        }
+        bk.lid = null;
+      }
+      this.landFx((idx + 0.5) * (W / n), LID_Y, this.theme.buckets[bk.color % this.theme.buckets.length], W / n);
+      this.shake = 1;
+      bk.flash = 1;
+      bk.bump = 1;
+      this.sound('land', { value: bk.value });
+      this.brunoFinale(m, idx);
+    }
+  }
+
+  async brunoFinale(m, idx) {
+    const bk = this.buckets[idx];
+    const c = this.counter;
+    c.value += bk.value;
+    c.shown = c.value;
+    c.bump = 1.4;
+    await this.wait(0.5);
+    await this.tween(0.6, k => (m.lid = k), ease.outBack);
+    if (this.hooks.bruno) this.hooks.bruno(-1);
+    for (let i = 0; i < 3; i++) {
+      m.rings.push({ t: 0 });
+      this.sound('airdrop');
+      await this.wait(0.35);
+    }
+    const d = m.d;
+    d.results.push({ pegPts: m.pegs, bucket: idx, value: bk.value, stars: bk.stars, bruno: true });
+    await this.wait(0.4);
+    await this.tween(0.3, k => (m.lid = 1 - k), ease.inCubic);
+    this.mac = null;
+    d.pending = 0;
+    this.finishDrop();
+  }
+
+  async fireworks() {
+    const bw = W / this.buckets.length;
+    const jobs = [];
+    this.buckets.forEach((bk, i) => {
+      if (!bk.lid || bk.lid.kind !== 'glass') return;
+      jobs.push(
+        this.wait(i * 0.18).then(() => {
+          const r = { x: (i + 0.5) * bw + (this.rng() - 0.5) * 30, y: H + 10, tx: (i + 0.5) * bw, ty: LID_Y - 60 - this.rng() * 60, t: 0, dur: 0.55, i };
+          this.rockets.push(r);
+          this.sound('rocket');
+          return new Promise(res => (r.done = res));
+        }),
+      );
+    });
+    this.wake();
+    await Promise.all(jobs);
+    await this.wait(0.3);
+  }
+
+  updateRockets(dt) {
+    const bw = W / this.buckets.length;
+    for (const r of this.rockets) {
+      r.t += dt;
+      if (Math.random() < 0.8) this.parts.push({ x: r.cx ?? r.x, y: r.cy ?? r.y, vx: (Math.random() - 0.5) * 30, vy: 60, g: 100, drag: 2, life: 0.35, t: 0, size: 2.4, color: '#FFE7A6', shape: 'dot', rot: 0, vr: 0 });
+      const k = Math.min(1, r.t / r.dur);
+      r.cx = lerp(r.x, r.tx, k);
+      r.cy = lerp(r.y, r.ty, ease.outQuad(k));
+      if (k >= 1 && !r.boom) {
+        r.boom = true;
+        this.fireworkBurst(r.cx, r.cy, this.theme.fxColors, 32);
+        this.sound('firework');
+        const bk = this.buckets[r.i];
+        if (bk && bk.lid && bk.lid.kind === 'glass') {
+          bk.lid = null;
+          this.shatter(r.i * bw, bw);
+          this.sound('glass');
+        }
+        this.shake = Math.max(this.shake, 0.5);
+        r.done();
+      }
+    }
+    this.rockets = this.rockets.filter(r => !r.boom);
+  }
+
+  async discoBall(indices) {
+    const d = (this.disco = { y: -60, a: 1, beams: 0, spin: 0, targets: indices });
+    this.sound('disco');
+    await this.tween(0.6, k => (d.y = lerp(-60, ZONE_H + 70, k)), ease.outBack);
+    await this.tween(0.7, k => (d.beams = k), ease.outCubic);
+    indices.forEach((i, k) => {
+      const b = this.buckets[i];
+      this.tween(0.4, q => (b.disco = q), ease.outBack, k * 0.12);
+      b.flash = 1;
+    });
+    await this.wait(0.9);
+    await this.tween(0.5, k => {
+      d.beams = 1 - k;
+      d.y = lerp(ZONE_H + 70, -60, k);
+    }, ease.inCubic);
+    this.disco = null;
+  }
+
+  async unbox(idx, label, color) {
+    const x = (idx + 0.5) * (W / this.buckets.length);
+    this.sound('unwrap');
+    this.burst(x, LID_Y - 10, 18, ['#FFFFFF', color, '#FFD12E'], 'rect', 120, 320, 0.9, 200);
+    this.floaters.push({ x: clamp(x, 90, W - 90), y: LID_Y - 40, str: label, color: '#FFFFFF', t: 0, size: 30, life: 1.6 });
+    this.wake();
+    await this.wait(1.1);
+  }
+
+  async snowIn(indices) {
+    for (const i of indices) {
+      const b = this.buckets[i];
+      b.lid = { kind: 'snow', a: 0, wob: 0, prev: b.lid };
+      this.tween(0.45, k => (b.lid && (b.lid.a = k)), ease.outBack);
+      this.burst((i + 0.5) * (W / this.buckets.length), LID_Y - 4, 14, ['#FFFFFF', '#DCEBFA'], 'dot', 60, 180, 0.6, 60);
+    }
+    this.sound('snow');
+    await this.wait(0.5);
+  }
+
+  async clearSnow() {
+    const bw = W / this.buckets.length;
+    this.buckets.forEach((b, i) => {
+      if (b.lid && b.lid.kind === 'snow') {
+        this.burst((i + 0.5) * bw, LID_Y - 4, 12, ['#FFFFFF'], 'dot', 40, 140, 0.5, 40);
+        b.lid = b.lid.prev || null;
+      }
+    });
+    this.wake();
+  }
+
+  setBouncer(i, owner, color) {
+    const b = this.buckets[i];
+    if (b.lid && b.lid.kind === 'glass') this.shatter(i * (W / this.buckets.length), W / this.buckets.length);
+    b.lid = { kind: 'bouncer', owner, color, a: 0, wob: 1 };
+    this.tween(0.45, k => (b.lid && (b.lid.a = k)), ease.outBack);
+    this.sound('bumper', { imp: 300 });
+  }
+
+  setFlag(i, color) {
+    const b = this.buckets[i];
+    b.flag = { color, a: 0 };
+    this.tween(0.45, k => (b.flag && (b.flag.a = k)), ease.outBack);
+  }
+
+  setCall(i, color) {
+    this.buckets[i].call = { color };
+  }
+
+  clearRoundMarks() {
+    for (const b of this.buckets) {
+      b.flag = null;
+      if (b.lid && b.lid.kind === 'bouncer') b.lid = null;
+    }
   }
 
   counterClient() {
@@ -615,13 +1311,24 @@ export class Board {
     return {
       x: r.left + (W / 2 - VX) * this.scale,
       y: r.top + (ZONE_H / 2 + 3 - VY) * this.scale,
-      size: 46 * this.scale,
+      size: 48 * this.scale,
       text: String(this.counter.shown),
     };
   }
 
+  bucketClient(i) {
+    const r = this.canvas.getBoundingClientRect();
+    const bw = W / this.buckets.length;
+    return { x: r.left + ((i + 0.5) * bw - VX) * this.scale, y: r.top + (LID_Y - 18 - VY) * this.scale };
+  }
+
+  boardClient() {
+    return this.canvas.getBoundingClientRect();
+  }
+
   hideCounter() {
     this.counter.a = 0;
+    this.counter.badgeA = 0;
     this.draw();
   }
 
@@ -634,6 +1341,8 @@ export class Board {
     this.buckets.forEach(b => {
       b.rise = 1;
       b.lab = 1;
+      b.glassA = 1;
+      b.lid = { kind: 'glass' };
     });
     this.attract = true;
     this.attractT = 0.5;
@@ -651,7 +1360,7 @@ export class Board {
     if (this.attractT <= 0 && this.balls.length < 3) {
       const n = this.grid.spec.zones;
       const zone = Math.floor(this.rng() * n);
-      const b = new Ball((zone + 0.5) * (W / n) + (this.rng() - 0.5) * 6, ZONE_H / 2, this.rng);
+      const b = new Ball((zone + 0.5) * (W / n) + (this.rng() - 0.5) * 6, ZONE_H / 2, (this.rng() * 2 ** 32) >>> 0);
       b.color = TEAM_COLORS[Math.floor(this.rng() * 6)];
       b.attract = true;
       this.balls.push(b);
@@ -675,34 +1384,104 @@ export class Board {
           b.value = rolls[i].value;
           b.color = rolls[i].color;
           b.flash = 0.5;
+          if (!b.lid) {
+            b.lid = { kind: 'glass' };
+            b.glassA = 0;
+            this.tween(0.3, k => (b.glassA = k), ease.outCubic);
+          }
           return this.tween(0.3, k => (b.lab = k), ease.outBack);
         });
       });
     }
   }
 
+  local(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const sx = (e.clientX - r.left) / this.scale + VX;
+    const sy = (e.clientY - r.top) / this.scale + VY;
+    const z = this.cam.z;
+    return { x: this.cam.x + (sx - this.cam.x) / z, y: this.cam.y + (sy - this.cam.y) / z };
+  }
+
   bindPointer() {
-    const local = e => {
-      const r = this.canvas.getBoundingClientRect();
-      return { x: (e.clientX - r.left) / this.scale + VX, y: (e.clientY - r.top) / this.scale + VY };
-    };
     const zoneAt = p => {
-      if (p.x < -4 || p.x > W + 4 || p.y < VY || p.y > H - BUCKET_H) return -1;
+      if (p.x < -4 || p.x > W + 4 || p.y < VY || p.y > LID_Y) return -1;
       return clamp(Math.floor(p.x / (W / this.zones.count)), 0, this.zones.count - 1);
     };
+    const bucketHit = p => {
+      if (p.x < 0 || p.x > W || p.y < LID_Y - 70 || p.y > H + FR) return -1;
+      return bucketAt(p.x, this.buckets.length);
+    };
+    const onBall = p => {
+      const tb = this.teamBall;
+      return tb && Math.hypot(p.x - tb.x, p.y - tb.y) < tb.r * 1.25;
+    };
+    this.canvas.addEventListener('pointerdown', e => {
+      if (!this.sling) return;
+      const s = this.sling;
+      if (!s.ready || s.released) return;
+      const p = this.local(e);
+      s.down = true;
+      s.px = p.x;
+      s.py = p.y;
+      try {
+        this.canvas.setPointerCapture(e.pointerId);
+      } catch {
+        s.down = true;
+      }
+      this.sound('stretch');
+    });
     this.canvas.addEventListener('pointermove', e => {
+      const p = this.local(e);
+      if (this.sling) {
+        if (this.sling.down) {
+          this.sling.px = p.x;
+          this.sling.py = p.y;
+        }
+        return;
+      }
+      if (this.tap) {
+        this.canvas.style.cursor = onBall(p) ? 'pointer' : '';
+        return;
+      }
+      if (this.pick) {
+        this.setHover(bucketHit(p));
+        return;
+      }
       if (!this.aimResolve) return;
-      this.setHover(zoneAt(local(e)));
+      this.setHover(zoneAt(p));
     });
     this.canvas.addEventListener('pointerleave', e => {
-      if (this.aimResolve && e.pointerType === 'mouse') this.setHover(-1);
+      if (e.pointerType !== 'mouse') return;
+      if (this.pick) this.pick.hover = -1;
+      else if (this.aimResolve) this.setHover(-1);
     });
     this.canvas.addEventListener('pointerup', e => {
+      const p = this.local(e);
+      if (this.sling) {
+        if (this.sling.down) {
+          this.sling.down = false;
+          if (this.slingVector()) this.releaseSling();
+        }
+        return;
+      }
+      if (this.tap) {
+        if (onBall(p)) this.doTap();
+        return;
+      }
+      if (this.pick) {
+        const i = bucketHit(p);
+        if (i >= 0) {
+          this.setHover(i);
+          this.pickBucketAt(i);
+        }
+        return;
+      }
       if (!this.aimResolve) return;
-      const i = zoneAt(local(e));
+      const i = zoneAt(p);
       if (i < 0) return;
       this.setHover(i);
-      this.pick(i);
+      this.choose(i);
     });
   }
 
@@ -726,48 +1505,47 @@ export class Board {
     const g = this.ctx;
     if (!this.canvas.width || !this.grid) return;
     const t = this.theme;
+    const cam = this.cam;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const sx = this.shake > 0.02 ? Math.sin(this.time * 71) * this.shake * 3 : 0;
     const sy = this.shake > 0.02 ? Math.cos(this.time * 53) * this.shake * 2.5 : 0;
-    g.drawImage(this.static, sx * this.px, sy * this.px);
+    if (cam.z !== 1) {
+      const cxp = (cam.x - VX) * this.px;
+      const cyp = (cam.y - VY) * this.px;
+      g.save();
+      g.translate(cxp, cyp);
+      g.scale(cam.z, cam.z);
+      g.translate(-cxp, -cyp);
+      g.drawImage(this.static, sx * this.px, sy * this.px);
+      g.restore();
+    } else g.drawImage(this.static, sx * this.px, sy * this.px);
     this.view(g, sx, sy);
-    if (t.drawBulbs) t.drawBulbs(g, this.time);
 
     g.save();
-    rr(g, 0, 0, W, H, 18);
+    rr(g, 0, 0, W, H, 16);
     g.clip();
 
     const z = this.zones;
-    if (z.on && z.a > 0.01 && z.hover >= 0) {
+    if (z.on && z.a > 0.01) {
       const zw = W / z.count;
-      const a = Math.min(1, z.a) * (z.hot[z.hover] || 0);
-      g.globalAlpha = a;
-      g.fillStyle = t.lane;
-      g.fillRect(z.hover * zw, ZONE_H, zw, H - BUCKET_H - ZONE_H);
-      g.strokeStyle = t.laneMark;
-      g.lineWidth = 3.5;
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      const cx = (z.hover + 0.5) * zw;
-      const off = (this.time * 70) % 54;
-      g.beginPath();
-      for (let y = ZONE_H + 20 + off; y < H - BUCKET_H - 10; y += 54) {
-        g.moveTo(cx - 8, y - 5);
-        g.lineTo(cx, y + 3);
-        g.lineTo(cx + 8, y - 5);
+      for (let i = 0; i < z.count; i++) {
+        const a = Math.min(1, z.a) * (z.hot[i] || 0);
+        if (a < 0.01) continue;
+        g.globalAlpha = a;
+        g.fillStyle = t.lane;
+        g.fillRect(i * zw + 2, ZONE_H, zw - 4, LID_Y - ZONE_H);
       }
-      g.stroke();
       g.globalAlpha = 1;
     }
 
-    for (const q of this.grid.bumpers) {
+    for (const q of this.grid.wedges) {
       if (q.s <= 0.01) continue;
-      const k = q.s * (1 + (q.wob || 0) * 0.1);
-      t.drawBumper(g, { x: q.x, y: q.y, r: q.r * k, side: q.side });
+      const k = q.s * (1 + (q.wob || 0) * 0.12);
+      t.drawWedge(g, { ...q, d: q.d * k, hh: q.hh * Math.max(0.01, q.s) });
     }
 
-    this.drawBuckets(g);
+    this.drawBucketBacks(g);
 
     const pegSpr = {};
     for (const p of this.grid.pegs) {
@@ -785,29 +1563,63 @@ export class Board {
     }
     g.globalAlpha = 1;
 
+    for (const ch of this.chimneys) this.drawChimney(g, ch);
+
     this.drawParts(g, false);
 
-    for (const s of this.sinking) {
-      const k = s.t / 0.32;
-      const spr = this.ballSprite(s.color, s.r);
-      g.save();
-      g.translate(s.x, s.y + k * 16);
-      g.scale(1 + k * 0.25, 1 - k * 0.85);
-      g.globalAlpha = 1 - k * 0.6;
-      this.blit(g, spr, 0, 0, 1);
-      g.restore();
+    for (const b of this.balls) {
+      if (b.hidden) continue;
+      if (b.r > 40) {
+        g.save();
+        g.translate(b.x, b.y);
+        drawSkin(g, b.skin || '', b.color, b.r, t);
+        g.restore();
+        continue;
+      }
+      const k = this.sling && this.sling.ball === b ? 1 / Math.sqrt(cam.z) : 1;
+      this.blit(g, this.ballSprite(b.color, b.r, b.skin || ''), b.x, b.y, k);
     }
-    for (const b of this.balls) this.blit(g, this.ballSprite(b.color, b.r), b.x, b.y);
+    this.drawBucketFronts(g);
+    if (this.mac) this.drawMac(g, this.mac);
+
+    for (const bolt of this.bolts) {
+      const k = bolt.t / 0.22;
+      g.globalAlpha = 1 - k;
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.beginPath();
+      bolt.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.strokeStyle = t.ink;
+      g.lineWidth = 6;
+      g.stroke();
+      g.strokeStyle = '#BFF4FF';
+      g.lineWidth = 3;
+      g.stroke();
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 1.2;
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+
+    for (const r of this.rockets) {
+      circle(g, r.cx ?? r.x, r.cy ?? r.y, 4);
+      g.fillStyle = '#FFE7A6';
+      g.fill();
+    }
 
     for (const f of this.floaters) {
-      const k = f.t / 0.8;
+      const life = f.life || 0.8;
+      const k = f.t / life;
       const pop = k < 0.18 ? ease.outBack(k / 0.18) : 1;
       g.globalAlpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
-      text(g, f.str, f.x, f.y - ease.outCubic(k) * 34, 25 * pop, f.color, t.edge, 6);
+      const size = f.size || 25;
+      text(g, f.str, f.x, f.y - ease.outCubic(k) * 34, size * pop, f.color, t.ink, size * 0.24);
     }
     g.globalAlpha = 1;
 
     this.drawParts(g, true);
+
+    if (this.disco) this.drawDisco(g, this.disco);
 
     if (z.on && z.a > 0.01) {
       const zw = W / z.count;
@@ -816,8 +1628,22 @@ export class Board {
         const hot = z.hot[i] || 0;
         const y = 8 - hot * 3 - (1 - a) * 64;
         t.drawZoneTab(g, i * zw + 4, y, zw - 8, 40, hot, String(i + 1));
+        if (this.preds) {
+          const pr = this.preds[i];
+          const py = y + 56;
+          rr(g, i * zw + zw / 2 - 22, py - 11, 44, 22, 11);
+          g.fillStyle = '#FFFFFF';
+          g.fill();
+          g.strokeStyle = t.ink;
+          g.lineWidth = 2;
+          g.stroke();
+          text(g, String(pr.value), i * zw + zw / 2, py, 15, t.ink, '', 0);
+        }
       }
-      if (z.hover >= 0 && this.aimResolve) {
+      for (const i of z.locked) {
+        this.blit(g, this.ballSprite(this.aimColor, 12), (i + 0.5) * zw, 28 - (1 - a) * 64 - 3);
+      }
+      if (z.hover >= 0 && this.aimResolve && !z.locked.includes(z.hover)) {
         const bob = Math.sin(this.time * 6) * 1.5;
         this.blit(g, this.ballSprite(this.aimColor, 12), (z.hover + 0.5) * zw, 28 + bob - (1 - a) * 64 - 3 * (z.hot[z.hover] || 0));
       }
@@ -827,15 +1653,33 @@ export class Board {
     if (c.a > 0.01) {
       const s = 1 + c.bump * 0.26;
       g.globalAlpha = c.a;
-      text(g, String(c.shown), W / 2, ZONE_H / 2 + 5, 48 * s, c.final ? t.counterFinal : t.counter, t.edge, 10 * s);
+      text(g, String(c.shown), W / 2, ZONE_H / 2 + 4, 50 * s, c.final ? t.counterFinal : t.counter, t.ink, 10 * s);
+      if (c.badge && c.badgeA > 0.01) {
+        g.save();
+        g.translate(W / 2 + 74, ZONE_H / 2 + 2);
+        g.rotate(-0.12);
+        g.scale(c.badgeA, c.badgeA);
+        g.font = `800 22px ${FONT}`;
+        const bw = g.measureText(c.badge).width + 26;
+        rr(g, -bw / 2, -17, bw, 34, 12);
+        g.fillStyle = t.counterFinal;
+        g.fill();
+        g.strokeStyle = t.ink;
+        g.lineWidth = 3;
+        g.stroke();
+        text(g, c.badge, 0, 0, 22, t.ink, '', 0);
+        g.restore();
+      }
       g.globalAlpha = 1;
     }
     g.restore();
 
-    rr(g, 0, 0, W, H, 18);
-    g.strokeStyle = t.innerLine || t.ink;
+    rr(g, 0, 0, W, H, 16);
+    g.strokeStyle = t.ink;
     g.lineWidth = 4;
     g.stroke();
+
+    if (this.sling) this.drawSling(g, this.sling);
 
     const tb = this.teamBall;
     if (tb) {
@@ -848,13 +1692,19 @@ export class Board {
         g.globalAlpha = 1;
       }
       if (tb.s > 0.01) {
+        const pulse = this.tap ? 1 + Math.sin(this.time * 4.2) * 0.035 : 1;
         g.save();
         g.translate(tb.x + tb.dx, tb.y + tb.dy);
-        g.scale(tb.s * (1 + tb.sq), tb.s * (1 - tb.sq));
+        g.scale(tb.s * (1 + tb.sq) * pulse, tb.s * (1 - tb.sq) * pulse);
         t.drawBall(g, tb.color, tb.r);
         const fs = fitText(g, tb.name, tb.r * 1.62, 30);
-        text(g, tb.name, 0, 3, fs, '#FFFFFF', t.edge, Math.max(4, fs * 0.26));
+        text(g, tb.name, 0, 2, fs, '#FFFFFF', t.ink, Math.max(4, fs * 0.26));
         g.restore();
+        if (tb.hint > 0.01 && this.tap) {
+          g.globalAlpha = tb.hint * (0.75 + Math.sin(this.time * 4.2) * 0.25);
+          text(g, 'Tap to play', tb.x, tb.y + tb.r + 30, 20, '#FFFFFF', t.ink, 6, 700);
+          g.globalAlpha = 1;
+        }
       }
     }
 
@@ -865,40 +1715,385 @@ export class Board {
       g.rotate(bn.rot);
       g.scale(bn.s, bn.s);
       g.globalAlpha = bn.a;
-      text(g, bn.text, 0, 9, 96, t.edge, t.edge, 18);
-      text(g, bn.text, 0, 0, 96, t.counter, t.edge, 18);
+      text(g, bn.text, 0, 9, 96, t.ink, t.ink, 18);
+      text(g, bn.text, 0, 0, 96, t.counter, t.ink, 18);
       g.restore();
     }
   }
 
-  drawBuckets(g) {
+  bucketBox(i) {
+    const n = this.buckets.length;
+    const bw = W / n;
+    const b = this.buckets[i];
+    const lift = (b.hot || 0) * 6;
+    return { x: i * bw + 4, y: LID_Y + (1 - b.rise) * (BUCKET_H + 16) - lift, w: bw - 8, h: BUCKET_H, bw };
+  }
+
+  drawBucketBacks(g) {
+    const t = this.theme;
+    this.buckets.forEach((b, i) => {
+      if (b.rise <= 0.001) return;
+      const { x, y, w, h } = this.bucketBox(i);
+      t.drawBucketBack(g, x, y, w, h, t.buckets[b.color % t.buckets.length]);
+    });
+  }
+
+  drawBucketFronts(g) {
     const t = this.theme;
     const n = this.buckets.length;
     if (!n) return;
-    const bw = W / n;
     this.buckets.forEach((b, i) => {
       if (b.rise <= 0.001) return;
-      const x = i * bw;
+      const { x, y, w, h, bw } = this.bucketBox(i);
       const color = t.buckets[b.color % t.buckets.length];
       g.save();
       if (b.bump > 0.01) {
-        g.translate(x + bw / 2, H);
-        g.scale(1 + b.bump * 0.04, 1 + b.bump * 0.14);
-        g.translate(-(x + bw / 2), -H);
+        g.translate(x + w / 2, H);
+        g.scale(1 + b.bump * 0.04, 1 + b.bump * 0.12);
+        g.translate(-(x + w / 2), -H);
       }
-      const y = t.drawBucket(g, b, x, bw, color);
+      const cy = t.drawBucketFront(g, x, y, w, h, color, b.flash);
       if (b.lab > 0.01) {
-        g.translate(x + bw / 2, y + BUCKET_H * 0.46);
+        g.save();
+        g.translate(x + w / 2, cy);
         g.scale(1, b.lab);
-        t.drawNumber(g, String(b.value), 0, 0, Math.min(36, bw * 0.44));
+        t.drawNumber(g, String(b.value), 0, 0, Math.min(38, bw * 0.4));
+        g.restore();
       }
       g.restore();
+      if (this.pick && this.pick.allowed(i)) {
+        const a = 0.55 + Math.sin(this.time * 5 + i) * 0.25 + (b.hot || 0) * 0.4;
+        rr(g, x - 3, y - 3, w + 6, h + 20, 13);
+        g.strokeStyle = this.pick.color;
+        g.globalAlpha = Math.min(1, a);
+        g.lineWidth = 5;
+        g.stroke();
+        g.globalAlpha = 1;
+      }
+      if (b.call) {
+        g.setLineDash([8, 6]);
+        rr(g, x - 3, y - 3, w + 6, h + 20, 13);
+        g.strokeStyle = b.call.color;
+        g.lineWidth = 4;
+        g.stroke();
+        g.setLineDash([]);
+      }
+      if (b.disco > 0.01) {
+        g.save();
+        g.translate(x + w - 12, y + LIP + 12);
+        g.rotate(0.2);
+        g.scale(b.disco, b.disco);
+        circle(g, 0, 0, 15);
+        g.fillStyle = '#FFFFFF';
+        g.fill();
+        g.strokeStyle = t.ink;
+        g.lineWidth = 2.5;
+        g.stroke();
+        text(g, '×2', 0, 0, 15, t.ink, '', 0);
+        g.restore();
+      }
+      if (b.flag && b.flag.a > 0.01) {
+        const fx = x + 10;
+        const fy = y + LIP + 4;
+        g.save();
+        g.translate(fx, fy);
+        g.scale(b.flag.a, b.flag.a);
+        g.strokeStyle = t.ink;
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(0, 22);
+        g.lineTo(0, -16);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(0, -16);
+        g.lineTo(18, -10);
+        g.lineTo(0, -3);
+        g.closePath();
+        g.fillStyle = b.flag.color;
+        g.fill();
+        g.lineWidth = 2.2;
+        g.stroke();
+        g.restore();
+      }
+      if (b.stars > 0 && b.starA > 0.01) {
+        g.save();
+        g.translate(x + w / 2, y - 20);
+        g.scale(b.starA, b.starA);
+        t.drawStars(g, 0, Math.sin(this.time * 2.4 + i) * 1.5, b.stars);
+        g.restore();
+      }
+      const lid = b.lid;
+      if (!lid) return;
+      if (lid.kind === 'glass') t.drawGlass(g, x - 2, w + 4, b.glassA ?? 1);
+      else if (lid.kind === 'snow') this.drawSnowLid(g, x, w, lid);
+      else if (lid.kind === 'bouncer') this.drawBouncer(g, x, w, lid);
     });
+  }
+
+  drawSnowLid(g, x, w, lid) {
+    const a = lid.a ?? 1;
+    const wob = lid.wob || 0;
+    g.save();
+    g.translate(x + w / 2, LID_Y + 2);
+    g.scale(a * (1 + wob * 0.06), a * (1 - wob * 0.1));
+    g.beginPath();
+    g.moveTo(-w / 2 - 2, 4);
+    g.quadraticCurveTo(-w / 2, -14, -w / 4, -12);
+    g.quadraticCurveTo(-w / 8, -22, w / 8, -16);
+    g.quadraticCurveTo(w / 3, -22, w / 2 - 2, -8);
+    g.quadraticCurveTo(w / 2 + 4, 0, w / 2 + 2, 4);
+    g.closePath();
+    g.fillStyle = '#FFFFFF';
+    g.fill();
+    g.strokeStyle = this.theme.ink;
+    g.lineWidth = 3;
+    g.stroke();
+    g.restore();
+  }
+
+  drawBouncer(g, x, w, lid) {
+    const t = this.theme;
+    const a = lid.a ?? 1;
+    const wob = lid.wob || 0;
+    g.save();
+    g.translate(x + w / 2, LID_Y - 4);
+    g.scale(a * (1 + wob * 0.08), a * (1 - wob * 0.12));
+    rr(g, -w / 2 + 2, -8, w - 4, 14, 7);
+    g.fillStyle = lid.color;
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 3;
+    g.stroke();
+    g.fillStyle = t.ink;
+    g.beginPath();
+    g.ellipse(-8, -1, 6, 3.6, 0, 0, TAU);
+    g.ellipse(8, -1, 6, 3.6, 0, 0, TAU);
+    g.fill();
+    g.fillRect(-3, -2.5, 6, 2);
+    g.restore();
+  }
+
+  drawChimney(g, ch) {
+    const t = this.theme;
+    const a = ease.outCubic(Math.min(1, ch.a));
+    const h = (ch.bottom - ch.top) * a;
+    const x = ch.x - ch.w / 2;
+    rr(g, x, ch.top, ch.w, h, 6);
+    g.fillStyle = '#B0553F';
+    g.fill();
+    g.save();
+    g.clip();
+    g.strokeStyle = '#8A3E2D';
+    g.lineWidth = 2;
+    for (let y = ch.top + 12, row = 0; y < ch.top + h; y += 12, row++) {
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + ch.w, y);
+      for (let bx = x + (row % 2 ? 10 : 20); bx < x + ch.w; bx += 20) {
+        g.moveTo(bx, y);
+        g.lineTo(bx, y - 12);
+      }
+      g.stroke();
+    }
+    g.restore();
+    rr(g, x, ch.top, ch.w, h, 6);
+    g.strokeStyle = t.ink;
+    g.lineWidth = 3.5;
+    g.stroke();
+    if (a > 0.95) {
+      rr(g, x - 6, ch.top + h - 10, ch.w + 12, 14, 5);
+      g.fillStyle = '#C96A52';
+      g.fill();
+      g.stroke();
+    }
+  }
+
+  drawMac(g, m) {
+    const w = m.w;
+    g.save();
+    g.translate(m.x, m.y);
+    if (!m.landed) {
+      g.strokeStyle = 'rgba(42, 43, 48, 0.35)';
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      for (const dx of [-0.32, 0, 0.32]) {
+        g.beginPath();
+        g.moveTo(dx * w, -16);
+        g.lineTo(dx * w, -16 - Math.min(90, m.vy * 0.14));
+        g.stroke();
+      }
+    }
+    if (m.lid > 0.01) {
+      const sh = 70 * m.lid;
+      const sw = w * 0.86;
+      for (const r of m.rings) {
+        const k = r.t / 1.2;
+        g.globalAlpha = 1 - k;
+        circle(g, 0, -6 - sh / 2, 24 + k * 150);
+        g.strokeStyle = '#2E9BFF';
+        g.lineWidth = 6 * (1 - k) + 1;
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      rr(g, -sw / 2, -6 - sh, sw, sh, 7);
+      g.fillStyle = '#1E1F23';
+      g.fill();
+      g.strokeStyle = '#0A0A0C';
+      g.lineWidth = 3;
+      g.stroke();
+      if (sh > 16) {
+        const grd = g.createLinearGradient(0, -6 - sh, 0, -6);
+        grd.addColorStop(0, '#7CC8FF');
+        grd.addColorStop(1, '#2F5BFF');
+        rr(g, -sw / 2 + 6, -sh, sw - 12, sh - 10, 3);
+        g.fillStyle = grd;
+        g.fill();
+        g.save();
+        g.globalAlpha = Math.min(1, (sh - 16) / 30);
+        text(g, 'BRUNO', 0, -6 - sh / 2, Math.min(22, sh * 0.34), '#FFFFFF', '#0A2A6B', 4);
+        g.restore();
+      }
+      g.beginPath();
+      g.moveTo(-w / 2 + 6, -6);
+      g.lineTo(w / 2 - 6, -6);
+      g.lineTo(w / 2, 6);
+      g.lineTo(-w / 2, 6);
+      g.closePath();
+      g.fillStyle = '#3A3C42';
+      g.fill();
+      g.strokeStyle = '#0A0A0C';
+      g.lineWidth = 3;
+      g.lineJoin = 'round';
+      g.stroke();
+      g.fillStyle = '#6B6E77';
+      g.fillRect(-w * 0.14, 0, w * 0.28, 3);
+    } else {
+      rr(g, -w / 2, -7, w, 14, 6);
+      g.fillStyle = '#2B2C31';
+      g.fill();
+      g.strokeStyle = '#0A0A0C';
+      g.lineWidth = 3;
+      g.stroke();
+      g.fillStyle = '#6B6E77';
+      g.fillRect(-w / 2 + 7, -4, w - 14, 2.5);
+    }
+    g.restore();
+  }
+
+  drawDisco(g, d) {
+    const t = this.theme;
+    const bw = W / this.buckets.length;
+    if (d.beams > 0.01) {
+      for (const i of d.targets) {
+        const tx = (i + 0.5) * bw;
+        g.globalAlpha = 0.28 * d.beams;
+        g.beginPath();
+        g.moveTo(W / 2, d.y);
+        g.lineTo(tx - bw * 0.35, LID_Y);
+        g.lineTo(tx + bw * 0.35, LID_Y);
+        g.closePath();
+        g.fillStyle = ['#FFFFFF', '#FFE38A', '#9FE7FF'][i % 3];
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = t.ink;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(W / 2, -20);
+    g.lineTo(W / 2, d.y - 26);
+    g.stroke();
+    circle(g, W / 2, d.y, 26);
+    g.fillStyle = '#C9D2E3';
+    g.fill();
+    g.save();
+    g.clip();
+    const off = (this.time * 20) % 10;
+    for (let yy = -30; yy < 30; yy += 8) {
+      for (let xx = -36 + off; xx < 36; xx += 10) {
+        g.fillStyle = (Math.floor((xx + yy) / 8) & 1) ? '#FFFFFF' : '#8E9BB4';
+        g.fillRect(W / 2 + xx, d.y + yy, 9, 7);
+      }
+    }
+    g.restore();
+    circle(g, W / 2, d.y, 26);
+    g.lineWidth = 3;
+    g.stroke();
+  }
+
+  drawSling(g, s) {
+    const t = this.theme;
+    const b = s.ball;
+    const z = this.cam.z;
+    if (s.a > 0.01) {
+      g.save();
+      g.globalAlpha = 0.3 * s.a;
+      g.fillStyle = '#0A0A18';
+      g.beginPath();
+      g.rect(-FR - 40, -FR - 40, W + 2 * FR + 80, H + 2 * FR + 80);
+      g.arc(b.x, b.y, 90 / z, 0, TAU, true);
+      g.fill('evenodd');
+      g.restore();
+    }
+    const v = this.slingVector();
+    if (!v || s.released) {
+      if (s.ready && !s.released) {
+        g.globalAlpha = 0.88 + Math.sin(this.time * 5) * 0.12;
+        text(g, 'Pull back & let go', b.x, b.y - 46 / z, 26 / z, '#FFFFFF', t.ink, 7 / z, 800);
+        g.globalAlpha = 1;
+      }
+      return;
+    }
+    const color = b.color;
+    const px = b.x + v.dx;
+    const py = b.y + v.dy;
+    g.lineCap = 'round';
+    for (const off of [-1, 1]) {
+      const nx = (-v.dy / Math.hypot(v.dx, v.dy)) * 9 * off;
+      const ny = (v.dx / Math.hypot(v.dx, v.dy)) * 9 * off;
+      g.beginPath();
+      g.moveTo(b.x + nx / z, b.y + ny / z);
+      g.lineTo(px, py);
+      g.strokeStyle = t.ink;
+      g.lineWidth = 6 / z;
+      g.stroke();
+      g.strokeStyle = color;
+      g.lineWidth = 3 / z;
+      g.stroke();
+    }
+    circle(g, px, py, 7 / z);
+    g.fillStyle = color;
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 2.5 / z;
+    g.stroke();
+    const len = Math.hypot(v.dx, v.dy);
+    const ux = -v.dx / len;
+    const uy = -v.dy / len;
+    const imp = STEER_IMP * v.power;
+    let vx = ux * imp + b.vx * 0.3;
+    let vy = uy * imp + b.vy * 0.3;
+    let x = b.x, y = b.y;
+    for (let i = 0; i < 14; i++) {
+      for (let k = 0; k < 6; k++) {
+        vy += PHYS.g / 240;
+        x += vx / 240;
+        y += vy / 240;
+      }
+      circle(g, x, y, (4 - i * 0.2) / z);
+      g.globalAlpha = 1 - i / 14;
+      g.fillStyle = '#FFFFFF';
+      g.fill();
+      g.strokeStyle = t.ink;
+      g.lineWidth = 1.5 / z;
+      g.stroke();
+    }
+    g.globalAlpha = 1;
   }
 
   drawParts(g, front) {
     for (const p of this.parts) {
-      const isFront = p.shape === 'rect' || p.shape === 'star' || p.shape === 'flake' || p.shape === 'spark' || p.shape === 'flashstar';
+      const isFront = p.shape === 'rect' || p.shape === 'star' || p.shape === 'flake' || p.shape === 'spark' || p.shape === 'flashstar' || p.shape === 'shard' || p.shape === 'cork';
       if (isFront !== front) continue;
       const k = p.t / p.life;
       g.globalAlpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
@@ -925,17 +2120,36 @@ export class Board {
           g.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
           g.restore();
           break;
-        case 'star': {
-          const r = p.size;
+        case 'shard':
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(p.rot);
           g.beginPath();
-          g.moveTo(p.x, p.y - r);
-          g.quadraticCurveTo(p.x, p.y, p.x + r, p.y);
-          g.quadraticCurveTo(p.x, p.y, p.x, p.y + r);
-          g.quadraticCurveTo(p.x, p.y, p.x - r, p.y);
-          g.quadraticCurveTo(p.x, p.y, p.x, p.y - r);
+          g.moveTo(0, -p.size * 0.6);
+          g.lineTo(p.size * 0.5, p.size * 0.4);
+          g.lineTo(-p.size * 0.4, p.size * 0.3);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = 'rgba(120,170,210,0.9)';
+          g.lineWidth = 1;
+          g.stroke();
+          g.restore();
+          break;
+        case 'cork':
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(p.rot);
+          rr(g, -p.size / 2, -p.size * 0.4, p.size, p.size * 0.8, 3);
+          g.fill();
+          g.strokeStyle = this.theme.ink;
+          g.lineWidth = 2;
+          g.stroke();
+          g.restore();
+          break;
+        case 'star':
+          sparkle(g, p.x, p.y, p.size);
           g.fill();
           break;
-        }
         case 'spark':
           g.strokeStyle = p.color;
           g.lineWidth = p.size;
@@ -946,14 +2160,8 @@ export class Board {
           g.stroke();
           break;
         case 'flashstar': {
-          const r = p.size * (0.6 + k);
           g.globalAlpha = 1 - k;
-          g.beginPath();
-          g.moveTo(p.x, p.y - r);
-          g.quadraticCurveTo(p.x, p.y, p.x + r, p.y);
-          g.quadraticCurveTo(p.x, p.y, p.x, p.y + r);
-          g.quadraticCurveTo(p.x, p.y, p.x - r, p.y);
-          g.quadraticCurveTo(p.x, p.y, p.x, p.y - r);
+          sparkle(g, p.x, p.y, p.size * (0.6 + k));
           g.fill();
           break;
         }
@@ -962,7 +2170,7 @@ export class Board {
           g.strokeStyle = p.color;
           g.lineWidth = 6 * (1 - k) + 1;
           g.beginPath();
-          g.ellipse(p.x, p.y, p.size * (0.5 + k * 1.1), p.size * (0.2 + k * 0.45), 0, 0, Math.PI * 2);
+          g.ellipse(p.x, p.y, p.size * (0.5 + k * 1.1), p.size * (0.2 + k * 0.45), 0, 0, TAU);
           g.stroke();
           break;
         }
@@ -971,3 +2179,4 @@ export class Board {
     g.globalAlpha = 1;
   }
 }
+

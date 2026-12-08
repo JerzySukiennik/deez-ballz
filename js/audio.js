@@ -1,20 +1,13 @@
-// Deez Ballz: sound effects through Web Audio (recorded samples, pitch and volume per event).
+// Deez Ballz: sound effects through Web Audio (recorded samples, pitch and volume per event) and Mr. Bruno's voice.
 
-const MANIFEST = {
-  peg: 'sounds/peg.mp3',
-  solid: 'sounds/solid.mp3',
-  land: 'sounds/land.mp3',
-  total: 'sounds/total.mp3',
-  whoosh: 'sounds/whoosh.mp3',
-  thud: 'sounds/thud.mp3',
-  click: 'sounds/click.mp3',
-  tick: 'sounds/tick.mp3',
-  reveal: 'sounds/reveal.mp3',
-  okay: 'sounds/okay.mp3',
-  oops: 'sounds/oops.mp3',
-  score: 'sounds/score.mp3',
-  win: 'sounds/win.mp3',
-};
+const NAMES = [
+  'peg', 'solid', 'land', 'total', 'whoosh', 'thud', 'click', 'tick', 'reveal', 'okay', 'oops', 'score', 'win',
+  'glass', 'zap', 'freeze', 'stretch', 'fling', 'cork', 'rocket', 'firework', 'unwrap', 'disco', 'snow', 'airdrop',
+  'deal', 'chimney', 'grow', 'pop', 'attack', 'power', 'star', 'wrong', 'thunk',
+];
+const MANIFEST = Object.fromEntries(NAMES.map(n => [n, `sounds/${n}.mp3`]));
+for (let i = 1; i <= 5; i++) MANIFEST['bruno' + i] = `sounds/bruno/${i}.mp3`;
+MANIFEST['bruno-long'] = 'sounds/bruno/long.mp3';
 
 export class Sfx {
   constructor() {
@@ -42,10 +35,9 @@ export class Sfx {
     await Promise.all(
       Object.entries(MANIFEST).map(async ([name, url]) => {
         try {
-          const head = await fetch(url, { method: 'HEAD' });
-          if (!head.ok) return;
-          const data = await (await fetch(url)).arrayBuffer();
-          this.buffers[name] = await this.ctx.decodeAudioData(data);
+          const res = await fetch(url);
+          if (!res.ok) return;
+          this.buffers[name] = await this.ctx.decodeAudioData(await res.arrayBuffer());
         } catch {
           return;
         }
@@ -60,14 +52,15 @@ export class Sfx {
   setMuted(m) {
     this.muted = m;
     localStorage.setItem('deezballz.muted', m ? '1' : '0');
+    if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
   }
 
   play(name, { rate = 1, vol = 1, gap = 0.03 } = {}) {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return false;
     const buf = this.buffers[name];
-    if (!buf) return;
+    if (!buf) return false;
     const now = this.ctx.currentTime;
-    if (this.last[name] && now - this.last[name] < gap) return;
+    if (this.last[name] && now - this.last[name] < gap) return false;
     this.last[name] = now;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -76,21 +69,42 @@ export class Sfx {
     g.gain.value = vol;
     src.connect(g).connect(this.master);
     src.start();
+    return true;
+  }
+
+  bruno(n) {
+    if (this.muted) return;
+    if (this.buffers.bruno1) {
+      if (n > 0) this.play('bruno' + (((n - 1) % 5) + 1), { rate: 1 + Math.min(n, 14) * 0.035, gap: 0.06 });
+      else this.play('bruno-long', { vol: 1 });
+      return;
+    }
+    if (!('speechSynthesis' in window) || (n > 1 && n !== -1)) return;
+    const u = new SpeechSynthesisUtterance(n === -1 ? 'Bruuuuuno!' : 'Bruno?');
+    u.lang = 'en-US';
+    u.rate = n === -1 ? 0.55 : 1.1;
+    u.pitch = n === -1 ? 0.7 : 1.4;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
   }
 
   board(name, o = {}) {
+    const jitter = (a = 0.08) => 1 - a + Math.random() * a * 2;
     switch (name) {
       case 'peg':
         this.play('peg', { rate: Math.min(2.2, 0.9 + (o.hits || 1) * 0.07) * (o.type === 'gold' ? 1.12 : 1), vol: Math.min(1, 0.45 + (o.imp || 0) / 900), gap: 0.02 });
         break;
       case 'solid':
-        this.play('solid', { rate: 0.95 + Math.random() * 0.1, vol: Math.min(0.9, 0.3 + (o.imp || 0) / 700) });
+        this.play('solid', { rate: jitter(0.05), vol: Math.min(0.9, 0.3 + (o.imp || 0) / 700) });
         break;
       case 'bumper':
         if ((o.imp || 0) > 120) this.play('solid', { rate: 0.75, vol: 0.35, gap: 0.08 });
         break;
       case 'land':
-        this.play('land', { vol: o.attract ? 0.35 : 0.9, rate: 0.95 + Math.random() * 0.1 });
+        this.play('land', { vol: o.attract ? 0.35 : 0.9, rate: jitter(0.05) });
+        break;
+      case 'thunk':
+        this.play('thunk', { vol: Math.min(0.6, (o.imp || 0) / 900), rate: jitter(), gap: 0.06 });
         break;
       case 'total':
         this.play('total', { vol: 0.8 });
@@ -108,8 +122,56 @@ export class Sfx {
       case 'tick':
         this.play('tick', { vol: 0.35, gap: 0.04 });
         break;
+      case 'tap':
+        if (!this.play('pop', { vol: 0.7, rate: 0.9 })) this.play('click', { vol: 0.7 });
+        break;
+      case 'click':
+        this.play('click', { vol: 0.6 });
+        break;
       case 'drop':
         this.play('click', { vol: 0.6, rate: 0.9 });
+        break;
+      case 'glass':
+        this.play('glass', { vol: 0.85, rate: jitter(), gap: 0.05 });
+        break;
+      case 'snow':
+        this.play('snow', { vol: 0.8, rate: jitter() });
+        break;
+      case 'zap':
+        this.play('zap', { vol: 0.7, rate: jitter(0.15), gap: 0.05 });
+        break;
+      case 'freeze':
+        this.play('freeze', { vol: 0.85 });
+        break;
+      case 'stretch':
+        this.play('stretch', { vol: 0.7 });
+        break;
+      case 'fling':
+        this.play('fling', { vol: 0.9, rate: 0.85 + (o.power || 0.5) * 0.35 });
+        break;
+      case 'cork':
+        this.play('cork', { vol: 0.9 });
+        break;
+      case 'rocket':
+        this.play('rocket', { vol: 0.6, rate: jitter(0.1), gap: 0.08 });
+        break;
+      case 'firework':
+        this.play('firework', { vol: 0.75, rate: jitter(0.12), gap: 0.06 });
+        break;
+      case 'unwrap':
+        this.play('unwrap', { vol: 0.9 });
+        break;
+      case 'disco':
+        this.play('disco', { vol: 0.8 });
+        break;
+      case 'airdrop':
+        this.play('airdrop', { vol: 0.8 });
+        break;
+      case 'chimney':
+        this.play('chimney', { vol: 0.8 });
+        break;
+      case 'grow':
+        this.play('grow', { vol: 0.85 });
         break;
     }
   }
