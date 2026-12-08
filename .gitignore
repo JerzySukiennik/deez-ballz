@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+Niepotrzebne/shots/
+Niepotrzebne/sfx/out/
+.env
