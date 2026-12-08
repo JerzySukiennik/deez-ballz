@@ -8,6 +8,8 @@ const NAMES = [
 const MANIFEST = Object.fromEntries(NAMES.map(n => [n, `sounds/${n}.mp3`]));
 for (let i = 1; i <= 5; i++) MANIFEST['bruno' + i] = `sounds/bruno/${i}.mp3`;
 MANIFEST['bruno-long'] = 'sounds/bruno/long.mp3';
+const MUSIC = { xmas: 'music/jingle.mp3', newyear: 'music/drop.mp3' };
+const MUSIC_VOL = 0.34;
 
 export class Sfx {
   constructor() {
@@ -53,6 +55,48 @@ export class Sfx {
     this.muted = m;
     localStorage.setItem('deezballz.muted', m ? '1' : '0');
     if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
+    this.syncMusic();
+  }
+
+  setMusic(theme) {
+    this.musicWant = (theme && MUSIC[theme]) || null;
+    this.syncMusic();
+  }
+
+  syncMusic() {
+    if (!this.ctx) return;
+    const url = this.muted ? null : this.musicWant || null;
+    if (this.music && this.music.url === url) return;
+    if (this.music) this.fadeMusic(this.music, 0, 0.7, true);
+    this.music = null;
+    if (!url) return;
+    this.tracks ||= {};
+    let tr = this.tracks[url];
+    if (!tr) {
+      const el = new Audio(url);
+      el.loop = true;
+      el.preload = 'auto';
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      this.ctx.createMediaElementSource(el).connect(g).connect(this.master);
+      tr = this.tracks[url] = { url, el, g, stop: 0 };
+    }
+    clearTimeout(tr.stop);
+    if (tr.el.paused) {
+      tr.el.currentTime = 0;
+      tr.el.play().catch(() => {});
+    }
+    this.fadeMusic(tr, MUSIC_VOL, 1.4, false);
+    this.music = tr;
+  }
+
+  fadeMusic(tr, to, dur, stop) {
+    const now = this.ctx.currentTime;
+    tr.g.gain.cancelScheduledValues(now);
+    tr.g.gain.setValueAtTime(tr.g.gain.value, now);
+    tr.g.gain.linearRampToValueAtTime(to, now + dur);
+    clearTimeout(tr.stop);
+    if (stop) tr.stop = setTimeout(() => tr.el.pause(), dur * 1000 + 80);
   }
 
   play(name, { rate = 1, vol = 1, gap = 0.03 } = {}) {
@@ -142,6 +186,9 @@ export class Sfx {
         break;
       case 'freeze':
         this.play('freeze', { vol: 0.85 });
+        break;
+      case 'reglass':
+        this.play('freeze', { vol: 0.3, rate: 1.3 });
         break;
       case 'stretch':
         this.play('stretch', { vol: 0.7 });

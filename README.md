@@ -5,23 +5,38 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
 ## Modes
 
 - **OG Ballz**: the classic board.
-- **Jingle Ballz**: snowy Christmas board with its own gift power-ups.
-- **Ballz Drop**: New Year's Eve party board with fireworks and disco power-ups.
+- **Jingle Ballz**: snowy Christmas board with its own gift power-ups and music.
+- **Ballz Drop**: New Year's Eve party board with fireworks, disco power-ups and music.
 
 ## How a game goes
 
-1. Pick a mode, 1 to 6 teams, 1 to 12 rounds, questions and power-ups on or off and an optional timer.
+1. Pick a mode, 1 to 6 teams, 1 to 12 rounds, questions and power-ups on or off, an optional timer and a question deck.
 2. Each round the board grows: more pegs, more buckets, fewer drop zones. Silver and gold pegs show up from round 2 and 3, solid pegs never break.
 3. Every turn the team ball rolls in. Tap it (or press Enter) to open the question. Teams always keep their order on the side panel.
 4. Question types:
    - **Reveal**: the host presses **Check** to show the answer, then **Okay** or **Oops**.
-   - **Type the answer**: the team types, **Check** marks it green or red, the host confirms.
-   - **True / false** and **multiple choice** with 2 or more cards: the wrong pick turns red, the right one green, the host confirms.
-   - Any question can carry a GIF (`gif` field in the deck).
+   - **Type in**: the team types, **Check** marks it green or red, the host confirms.
+   - **True / false** and **choice** with 2 to 6 cards: the wrong pick turns red, the right one green, the host confirms.
+   - Any question can carry a GIF.
 5. On a correct answer the team may play a power-up, then picks a zone along the top and the ball falls. Score = peg points + bucket value.
-6. Every bucket starts each round behind glass. The first ball to reach a bucket shatters the glass and bounces off it.
+6. At the start of every turn each bucket sits behind glass. The first ball to reach a bucket shatters the glass and bounces off it.
 7. Stars above some buckets pay out power-up cards: next turn the team picks one of them or skips.
-8. After the last round the winner gets a trophy, a ranking and a review of every question.
+8. After the last round the winner gets a trophy, a ranking (the last team "took the L") and a review of every question. **Keep playing** adds 1 to 10 more rounds and the game goes on with the same scores.
+
+## Editor
+
+**Edit** next to the deck picker opens the editor.
+
+- **Questions**: make decks, add, reorder, copy and delete questions, switch the question type, mark the right answer and paste a GIF link. Questions with something missing get a warning and are skipped in the game until fixed. **Use in game** picks the deck for the next game. The demo deck is read-only; copy it to change it.
+- **Bulk add**: one question per line, the part after `|` decides the type:
+  - `Largest planet? | Jupiter`: reveal
+  - `Capital of Japan? | =Tokyo; Tokio`: type in, extra accepted answers after `;`
+  - `A spider has 8 legs | true`: true / false (`prawda` / `fałsz` work too)
+  - `Red planet? | Venus | *Mars | Saturn`: choice, `*` marks the right one
+- **Import / Export**: decks travel as `.deezballz.json` files.
+- **Power-ups**: tap a card to take that power-up out of the game. Off cards never show up in offers or stars. Turning off Mr. Bruno also removes him from Unboxing and the final round.
+
+Decks and settings live in the browser (`localStorage`), nothing is uploaded.
 
 ## Power-ups
 
@@ -56,6 +71,8 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
 | Called It | Ballz Drop | Call a bucket. Land in it for ×2. |
 | **Mr. Bruno** | legendary | The ball becomes a MacBook, smashes straight down and pays ×2. Once per game: the last-place team gets it in the final round (Jingle: 3% from Unboxing). |
 
+Hover a power-up card on desktop to see what it does.
+
 ## Controls
 
 | Key | Action |
@@ -66,7 +83,7 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
 | 1 to 9 | Pick a multiple-choice answer, a power-up card or a team |
 | T / F | True or false |
 | Click / tap a zone, 1 to 9, arrows + Enter | Drop the ball |
-| Esc | Pause menu (switch mode, restart, main menu) |
+| Esc | Pause menu (switch mode, restart, main menu); in the editor: back |
 
 ## Run locally
 
@@ -80,19 +97,29 @@ Then open <http://localhost:8862>.
 
 ## Files
 
-- `index.html`, `css/style.css`: screens, layout, themes and UI
+- `index.html`, `css/style.css`: screens, layout, themes, editor and UI
+- `js/main.js`: setup screen, game flow, question cards, end screen
 - `js/engine.js`: board layout per round and the deterministic ball physics (240 Hz fixed step)
 - `js/board.js`: canvas renderer, animations, glass, aiming, drops and every power-up effect on the board
 - `js/powerups.js`: power-up list, icons and the card draw
+- `js/decks.js`: saved decks, validation, bulk parser, import and export
+- `js/editor.js`: question and power-up editor
 - `js/themes.js`: palettes and painters for the three modes
 - `js/fx.js`: snow, fireworks and the winner confetti
-- `js/audio.js`, `sounds/`: sound effects
+- `js/audio.js`, `sounds/`, `music/`: sound effects, Mr. Bruno's voice and the mode music
 - `js/deck.js`: the demo question deck
+- `fonts/`: Grandstander and Nunito, self-hosted
 - `Niepotrzebne/`: dev server, headless screenshot and physics simulation scripts, the sound specs
 
 ## Credits
 
-- Font: [Baloo 2](https://fonts.google.com/specimen/Baloo+2) by Ek Type, SIL Open Font License 1.1.
+- Fonts, both SIL Open Font License 1.1:
+  - [Grandstander](https://fonts.google.com/specimen/Grandstander) by Etcetera Type Co
+  - [Nunito](https://fonts.google.com/specimen/Nunito) by Vernon Adams and contributors
+- Music:
+  - Jingle Ballz: "Christmas Special 5" by Pro Sensory, CC0
+  - Ballz Drop: ["Little Party"](https://opengameart.org/content/little-party) by Snabisch, CC BY 3.0
+- Mr. Bruno's voice: generated with Gemini text-to-speech (voice Leda).
 - Sounds: rendered with [earshot](https://github.com/Leonxlnx/earshot) from public-domain recordings, free to use without credit (specs in `Niepotrzebne/sfx/`).
 - Demo deck GIFs from Wikimedia Commons:
   - [Newton's cradle](https://commons.wikimedia.org/wiki/File:Newtons_cradle_animation_book_2.gif) by DemonDeLuxe (Dominique Toussaint), CC BY-SA 3.0

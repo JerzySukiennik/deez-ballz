@@ -7,7 +7,8 @@
 <meta name="description" content="A team plinko quiz game for the classroom.">
 <meta name="theme-color" content="#17C2A4">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/grandstander-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-theme="classic" data-screen="title">
@@ -156,6 +157,16 @@
         </div>
       </div>
 
+      <div class="field field-deck" id="deck-field">
+        <span class="label">Deck</span>
+        <div class="deck-pick">
+          <select id="deck-select" aria-label="Question deck"></select>
+          <button type="button" class="btn btn-sm btn-ghost" id="b-editor">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/></svg><span>Edit</span>
+          </button>
+        </div>
+      </div>
+
       <button type="button" class="btn btn-start" id="b-start">
         <span>Start</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>
@@ -163,6 +174,62 @@
     </div>
   </section>
 </main>
+
+<section class="editor" id="editor" aria-label="Editor">
+  <header class="ed-top">
+    <button type="button" class="btn btn-sm btn-ghost" id="ed-back"></button>
+    <h2>Editor</h2>
+    <div class="seg seg-small" id="ed-tabs" role="radiogroup" aria-label="Editor section">
+      <button type="button" role="radio" data-tab="questions">Questions</button>
+      <button type="button" role="radio" data-tab="powerups">Power-ups</button>
+    </div>
+    <span class="ed-saved" id="ed-saved" aria-live="polite"></span>
+    <button type="button" class="btn btn-sm ed-undo" id="ed-undo" hidden>Undo delete</button>
+  </header>
+  <div class="ed-body" id="ed-questions">
+    <aside class="card ed-list">
+      <div class="ed-deck">
+        <select id="ed-deck" aria-label="Deck"></select>
+        <input type="text" id="ed-name" maxlength="60" aria-label="Deck name" spellcheck="false">
+        <div class="ed-deck-btns">
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-new"></button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-dup"></button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-imp"></button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-exp"></button>
+          <button type="button" class="btn btn-sm btn-ghost ed-del" id="ed-del"></button>
+        </div>
+        <button type="button" class="btn btn-sm ed-use" id="ed-use"></button>
+        <input type="file" id="ed-file" accept=".json,application/json" hidden>
+      </div>
+      <ol class="ed-qs" id="ed-qs"></ol>
+      <div class="ed-list-btns">
+        <button type="button" class="btn btn-sm" id="ed-add"></button>
+        <button type="button" class="btn btn-sm btn-ghost" id="ed-bulk"></button>
+      </div>
+    </aside>
+    <article class="card ed-card" id="ed-card"></article>
+  </div>
+  <div class="ed-body ed-pu-body" id="ed-powerups" hidden></div>
+</section>
+
+<div class="overlay" id="bulk" hidden>
+  <div class="card bulk-card">
+    <h2>Bulk add</h2>
+    <p class="bulk-help">One question per line. The part after <code>|</code> decides the type:</p>
+    <ul class="bulk-rules">
+      <li><code>Largest planet? | Jupiter</code><span>reveal</span></li>
+      <li><code>Capital of Japan? | =Tokyo</code><span>type in</span></li>
+      <li><code>A spider has 8 legs | true</code><span>true / false</span></li>
+      <li><code>Red planet? | Venus | *Mars | Saturn</code><span>choice, * marks the right one</span></li>
+    </ul>
+    <textarea id="bulk-text" rows="8" spellcheck="false" placeholder="Paste or type your questions here"></textarea>
+    <p class="bulk-count" id="bulk-count"></p>
+    <div class="end-btns">
+      <button type="button" class="btn btn-ghost" id="bulk-cancel">Cancel</button>
+      <button type="button" class="btn btn-use" id="bulk-add">Add</button>
+    </div>
+  </div>
+</div>
 
 <div class="overlay" id="menu" hidden>
   <div class="card menu-card">
@@ -186,6 +253,15 @@
     <h2 id="end-title">Pumas win!</h2>
     <ol class="ranking" id="ranking"></ol>
     <div class="review" id="review" hidden><ol id="review-list"></ol></div>
+    <div class="more" id="more">
+      <span class="label">More rounds</span>
+      <div class="stepper" id="more-step">
+        <button type="button" class="btn btn-step" data-d="-1" aria-label="Fewer extra rounds">−</button>
+        <b id="more-count">3</b>
+        <button type="button" class="btn btn-step" data-d="1" aria-label="More extra rounds">+</button>
+      </div>
+      <button type="button" class="btn btn-use" id="e-more">Keep playing</button>
+    </div>
     <div class="end-btns">
       <button type="button" class="btn" id="e-again">Play again</button>
       <button type="button" class="btn btn-ghost" id="e-review">Review</button>

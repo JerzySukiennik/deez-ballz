@@ -3,7 +3,7 @@ import { W, H, FR, ZONE_H, BUCKET_H, LID_Y } from './engine.js';
 import { shade, rgba } from './util.js';
 
 export const TEAM_COLORS = ['#FF4FA3', '#2EC5FF', '#FFD12E', '#7BE04A', '#FF8A2A', '#A07BFF', '#14D1B4', '#5B8CFF'];
-export const FONT = '"Baloo 2", system-ui, sans-serif';
+export const FONT = '"Grandstander", "Nunito", system-ui, sans-serif';
 export const LIP = 12;
 
 const TAU = Math.PI * 2;

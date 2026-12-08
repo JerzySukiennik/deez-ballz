@@ -107,7 +107,8 @@ export function available(id, ctx) {
 }
 
 export function drawOffer(count, ctx, rng) {
-  const pool = poolFor(ctx.mode).filter(id => available(id, ctx));
+  const off = ctx.off || [];
+  const pool = poolFor(ctx.mode).filter(id => !off.includes(id) && available(id, ctx));
   const out = [];
   const bag = pool.slice();
   while (out.length < count && bag.length) {

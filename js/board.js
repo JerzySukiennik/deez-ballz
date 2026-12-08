@@ -688,7 +688,14 @@ export class Board {
         }),
       );
     });
+    let reglass = false;
     this.buckets.forEach((b, i) => {
+      if (!b.lid) {
+        b.lid = { kind: 'glass' };
+        b.glassA = 0;
+        reglass = true;
+        jobs.push(this.tween(0.32, k => (b.glassA = k), ease.outCubic, 0.2 + i * 0.06));
+      }
       const l0 = b.lab;
       jobs.push(
         this.tween(0.16, k => {
@@ -708,6 +715,7 @@ export class Board {
         }),
       );
     });
+    if (reglass) this.sound('reglass');
     await Promise.all(jobs);
     await this.wait(0.2);
   }

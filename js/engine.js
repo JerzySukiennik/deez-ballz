@@ -263,7 +263,7 @@ export function stepBall(b, world, events) {
   if (b.y > b.best + 4) {
     b.best = b.y;
     b.stall = 0;
-  } else {
+  } else if (sp < 150) {
     b.stall += dt;
     if (b.stall > 1.1) {
       b.vx = Math.sign(W / 2 - b.x || 1) * (110 + b.rng() * 60);

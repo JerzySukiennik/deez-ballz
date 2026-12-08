@@ -5,6 +5,8 @@ import { H, FR, BALL_R } from './engine.js';
 import { PageFx, Party } from './fx.js';
 import { Sfx } from './audio.js';
 import { DECK } from './deck.js';
+import { DEMO, deckList, deckQuestions } from './decks.js';
+import { initEditor, openEditor } from './editor.js';
 import { POWERUPS, SACK_POOL, iconSvg, badgeSvg, drawOffer } from './powerups.js';
 import { shuffle, sleep, mulberry32, clamp } from './util.js';
 
@@ -101,8 +103,23 @@ function applyTheme(id) {
   $('meta[name=theme-color]').content = META[id];
   board.setTheme(THEMES[id]);
   pageFx.setMode(id);
+  if (document.body.dataset.screen === 'game') sfx.setMusic(id);
   $$('#theme-seg button, #menu-theme button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.theme === id)));
   saveSetup();
+}
+
+function renderDeckSelect() {
+  const sel = $('#deck-select');
+  const list = deckList();
+  if (!list.some(d => d.id === setup.deck)) setup.deck = DEMO;
+  sel.innerHTML = '';
+  for (const d of list) {
+    const o = document.createElement('option');
+    o.value = d.id;
+    o.textContent = `${d.name || 'Untitled deck'} (${d.demo ? d.questions.length : deckQuestions(d.id).length})`;
+    sel.append(o);
+  }
+  sel.value = setup.deck;
 }
 
 function renderSetup() {
@@ -111,6 +128,7 @@ function renderSetup() {
   $('#q-toggle').setAttribute('aria-checked', String(setup.questions));
   $('#p-toggle').setAttribute('aria-checked', String(setup.powerups));
   $('#timer-field').classList.toggle('off', !setup.questions);
+  $('#deck-field').classList.toggle('off', !setup.questions);
   $$('#timer-seg button').forEach(b => b.setAttribute('aria-checked', String(Number(b.dataset.v) === setup.timer)));
 }
 
@@ -157,6 +175,16 @@ function renderTeamList(popIndex = -1) {
 }
 
 function bindSetup() {
+  $('#deck-select').addEventListener('change', e => {
+    setup.deck = e.target.value;
+    sfx.play('tick', { vol: 0.5 });
+    saveSetup();
+  });
+  $('#b-editor').addEventListener('click', () => {
+    sfx.play('click');
+    board.stopAttract();
+    openEditor();
+  });
   $$('#theme-seg button, #menu-theme button').forEach(b =>
     b.addEventListener('click', () => {
       if (setup.theme === b.dataset.theme) return;
@@ -307,7 +335,7 @@ function renderMeta(i) {
   if (setup.powerups && t.stars > 0) {
     html += `<span class="stars">${STAR.repeat(Math.min(t.stars, 3))}${t.stars > 3 ? `<b>×${t.stars}</b>` : ''}</span>`;
   }
-  const badge = (id, color) => `<span class="badge" title="${id}"${color ? ` style="--bc:${color}"` : ''}>${badgeSvg(id)}</span>`;
+  const badge = (id, color) => `<span class="badge" title="${POWERUPS[id].name}: ${POWERUPS[id].desc}"${color ? ` style="--bc:${color}"` : ''}>${badgeSvg(id)}</span>`;
   if (t.bonus.includes('bruno')) html += badge('bruno');
   if (t.fx.bubble) html += badge('bubble');
   if (game.silentBy === t.id) html += badge('silent');
@@ -353,7 +381,7 @@ function toast(msg, ms = 1500) {
 
 function nextQuestion() {
   if (game.deckPos >= game.deck.length) {
-    game.deck = shuffle(DECK.slice());
+    game.deck = shuffle(game.source.slice());
     game.deckPos = 0;
   }
   return game.deck[game.deckPos++];
@@ -659,6 +687,31 @@ async function flyStars(team, results) {
   }
 }
 
+const tip = document.createElement('div');
+tip.className = 'pu-tip';
+tip.hidden = true;
+tip.innerHTML = '<b></b><span></span>';
+document.body.append(tip);
+
+function showTip(el, id) {
+  if (!document.body.classList.contains('tray-side') || !matchMedia('(hover: hover)').matches || el.classList.contains('sel')) return hideTip();
+  const p = POWERUPS[id];
+  tip.querySelector('b').textContent = p.name;
+  tip.querySelector('span').textContent = p.desc;
+  tip.classList.toggle('legendary', !!p.legendary);
+  const r = el.getBoundingClientRect();
+  tip.style.left = `${r.right + 16}px`;
+  tip.style.top = `${r.top + r.height / 2}px`;
+  tip.hidden = false;
+  tip.classList.toggle('in', false);
+  void tip.offsetWidth;
+  tip.classList.toggle('in', true);
+}
+
+function hideTip() {
+  tip.hidden = true;
+}
+
 function showTray(team, title, hint) {
   const el = $('#tray-in');
   $('#tray-dot').style.setProperty('--c', team.color);
@@ -676,6 +729,7 @@ function showTray(team, title, hint) {
 
 async function hideTray() {
   const el = $('#tray-in');
+  hideTip();
   board.cancelPick();
   game.teams.forEach((_, i) => teamRow(i)?.classList.remove('pickable'));
   tray = null;
@@ -717,6 +771,8 @@ function chooseCard(team, ids) {
         if (tray && tray.mode === 'cards' && tray.sel === i) useCard();
         else selectCard(i);
       });
+      b.addEventListener('pointerenter', () => showTip(b, id));
+      b.addEventListener('pointerleave', hideTip);
       li.append(b);
       ol.append(li);
       setTimeout(() => sfx.play('deal', { rate: 1 + i * 0.06 }), 60 + i * 90);
@@ -728,6 +784,7 @@ function selectCard(i) {
   if (!tray || tray.mode !== 'cards' || i < 0 || i >= tray.ids.length) return;
   tray.sel = i;
   $$('#cards .pcard').forEach((b, k) => b.classList.toggle('sel', k === i));
+  hideTip();
   $('#t-use').disabled = false;
   sfx.play('tick', { vol: 0.5 });
 }
@@ -836,7 +893,7 @@ async function powerOffer(team) {
   const bonus = team.bonus.splice(0);
   team.stars = 0;
   renderMeta(i);
-  const ids = [...bonus, ...drawOffer(count, { teams: game.teams, team, mode: setup.theme, glass: glassLeft() }, game.rng)];
+  const ids = [...bonus, ...drawOffer(count, { teams: game.teams, team, mode: setup.theme, glass: glassLeft(), off: setup.puOff || [] }, game.rng)];
   if (!ids.length) return null;
   return offer(team, ids);
 }
@@ -941,7 +998,7 @@ async function applyPower(team, pick, plan) {
       plan.copy = target;
       break;
     case 'sack': {
-      const pool = shuffle(SACK_POOL.slice(), game.rng).slice(0, 2);
+      const pool = shuffle(SACK_POOL.filter(id => !(setup.puOff || []).includes(id)), game.rng).slice(0, 2);
       await sleep(500);
       await toast(pool.map(x => POWERUPS[x].name).join(' + '), 1400);
       for (const x of pool) {
@@ -1085,7 +1142,7 @@ async function playTurn(team, i, r, alive) {
     const roll = game.rng();
     const idx = res.results[0].bucket;
     let label = 'Socks';
-    if (roll < 0.03 && !game.brunoUsed) {
+    if (roll < 0.03 && !game.brunoUsed && !(setup.puOff || []).includes('bruno')) {
       game.brunoUsed = true;
       team.bonus.push('bruno');
       label = 'MR. BRUNO!';
@@ -1138,10 +1195,13 @@ async function startGame() {
   const run = ++game.run;
   const alive = () => run === game.run;
   sfx.play('click');
+  sfx.setMusic(setup.theme);
   game.teams = setup.teams.map((t, i) => ({ id: i, name: t.name.trim() || `Team ${i + 1}`, color: TEAM_COLORS[t.color], score: 0, stars: 0, lastDrop: 0, fx: {}, bonus: [] }));
   game.rounds = setup.rounds;
   game.log = [];
-  game.deck = shuffle(DECK.slice());
+  game.source = deckQuestions(setup.deck);
+  if (!game.source.length) game.source = DECK.slice();
+  game.deck = shuffle(game.source.slice());
   game.deckPos = 0;
   game.asked = 0;
   game.paused = false;
@@ -1165,14 +1225,18 @@ async function startGame() {
   await showScreen('game');
   if (!alive()) return;
   await sleep(150);
-  for (let r = 1; r <= game.rounds; r++) {
+  await playRounds(1, alive);
+}
+
+async function playRounds(from, alive) {
+  for (let r = from; r <= game.rounds; r++) {
     game.round = r;
     game.flags = {};
     updateRound(r);
     setActive(-1);
     await board.roundIntro(r);
     if (!alive()) return;
-    if (r === game.rounds && game.rounds >= 2 && setup.powerups && setup.theme !== 'xmas' && game.teams.length >= 2 && !game.brunoUsed) {
+    if (r === game.rounds && game.rounds >= 2 && setup.powerups && setup.theme !== 'xmas' && game.teams.length >= 2 && !game.brunoUsed && !(setup.puOff || []).includes('bruno')) {
       const low = Math.min(...game.teams.map(t => t.score));
       const last = game.teams.filter(t => t.score === low).pop();
       game.brunoUsed = true;
@@ -1194,6 +1258,28 @@ async function startGame() {
   showEnd();
 }
 
+let moreRounds = 3;
+
+async function continueGame() {
+  const end = $('#end');
+  if (end.hidden || end.classList.contains('closing')) return;
+  const run = ++game.run;
+  const alive = () => run === game.run;
+  sfx.play('click');
+  const from = game.rounds + 1;
+  game.rounds += moreRounds;
+  end.classList.add('closing');
+  await sleep(210);
+  end.classList.toggle('closing', false);
+  end.hidden = true;
+  party.clear();
+  if (!alive()) return;
+  updateRound(from);
+  await sleep(150);
+  if (!alive()) return;
+  await playRounds(from, alive);
+}
+
 function showEnd() {
   const ranked = game.teams.map((t, i) => ({ ...t, i })).sort((a, b) => b.score - a.score);
   const top = ranked[0];
@@ -1213,8 +1299,16 @@ function showEnd() {
     li.querySelector('.place').textContent = place;
     li.querySelector('.name').textContent = t.name;
     li.querySelector('.score').textContent = t.score;
+    if (ranked.length > 1 && t.score === ranked[ranked.length - 1].score && t.score < top.score) {
+      li.classList.add('last');
+      const tag = document.createElement('em');
+      tag.className = 'tag';
+      tag.textContent = 'took the L';
+      li.querySelector('.score').before(tag);
+    }
     ol.append(li);
   });
+  $('#more-count').textContent = moreRounds;
   const rv = $('#review-list');
   rv.innerHTML = '';
   for (const e of game.log) {
@@ -1262,6 +1356,7 @@ async function closeMenu(instant = false) {
 
 async function quitToTitle() {
   game.run++;
+  sfx.setMusic(null);
   qs = null;
   game.paused = false;
   await closeMenu(true);
@@ -1297,6 +1392,16 @@ function bindGame() {
   $('#t-use').addEventListener('click', useCard);
   $('#t-skip').addEventListener('click', trayBack);
   $('#e-again').addEventListener('click', () => startGame());
+  $('#e-more').addEventListener('click', continueGame);
+  $$('#more-step button').forEach(b =>
+    b.addEventListener('click', () => {
+      const n = moreRounds + Number(b.dataset.d);
+      if (n < 1 || n > 10) return;
+      sfx.play('tick', { vol: 0.5 });
+      moreRounds = n;
+      $('#more-count').textContent = n;
+    }),
+  );
   $('#e-menu').addEventListener('click', () => {
     sfx.play('click');
     quitToTitle();
@@ -1407,13 +1512,21 @@ function updateSoundBtn() {
   $('#b-sound').setAttribute('aria-pressed', String(!sfx.muted));
 }
 
+async function closeEditor() {
+  renderDeckSelect();
+  await showScreen('title');
+  board.startAttract();
+}
+
 async function init() {
   bindSetup();
   bindGame();
   renderTeamList();
   renderSetup();
+  renderDeckSelect();
+  initEditor({ setup, saveSetup, sfx, show: name => showScreen(name), onClose: closeEditor, onDecks: renderDeckSelect });
   applyTheme(setup.theme);
-  await Promise.all([document.fonts.load('800 40px "Baloo 2"'), document.fonts.load('600 20px "Baloo 2"'), document.fonts.load('800 20px "Baloo 2"', 'ąćęłńóśźż')]).catch(() => {});
+  await Promise.all([document.fonts.load('800 40px "Grandstander"'), document.fonts.load('900 40px "Grandstander"', 'ąćęłńóśźż'), document.fonts.load('700 20px "Nunito"'), document.fonts.load('800 20px "Nunito"', 'ąćęłńóśźż')]).catch(() => {});
   board.sprites.clear();
   board.paintStatic();
   new ResizeObserver(() => fitBoard()).observe($('#app'));
