@@ -215,7 +215,7 @@ export function stepBall(b, world, events) {
     if (!p.alive) continue;
     const imp = collide(b, p.x, p.y, b.r + p.r, PHYS.ePeg * e);
     if (imp > 0) {
-      if (p.type !== 'solid') p.alive = false;
+      if (p.type !== 'solid' && !b.soft) p.alive = false;
       if (b.bonk) b.eMul = Math.min(1.45, b.eMul + 0.07);
       if (b.grow && p.type !== 'solid') b.r = Math.min(b.r0 * 2.2, b.r * 1.07);
       events.push({ kind: 'peg', peg: p, ball: b, imp });

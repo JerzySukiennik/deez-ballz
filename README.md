@@ -80,6 +80,12 @@ The editor searches GIPHY through a small Cloudflare Worker in `worker/`, so the
 | Snowed In | Jingle | Snow covers the two best buckets on a team's next drop. |
 | Mistletoe | Jingle | Pick a team. You both get your points +10. |
 | Silent Night | Jingle | No one else can use power-ups until your next turn. |
+| Sleigh Ride | Jingle | Santa flies over and drops three presents. They bounce off the pegs and each pays its bucket. |
+| Fairy Lights | Jingle | Three strings of lights hang over the board. Touch one and it lights up, +3 a bulb; light all three for +20 more. |
+| Candy Cane | Jingle | A candy cane catches the ball on a ribbon and swings it through the pegs. Tap (or Enter) to let go. |
+| Christmas Tree | Jingle | The pegs gather into a tree of gold and silver ornaments. Hit the star on top for +25. |
+| Jack Frost | Jingle | The board freezes over: pegs pay double and the ball bounces harder. |
+| Snowman | Jingle | A snowman stands on the board. Hit him and he bursts into three snowballs that all score. |
 | Fireworks | Ballz Drop | Blows the glass off every bucket. |
 | Disco Ball | Ballz Drop | Three random buckets pay ×2. |
 | Pop Off | Ballz Drop | After landing the ball pops out and drops again. Both count. |

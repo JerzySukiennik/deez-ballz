@@ -982,6 +982,12 @@ async function applyPower(team, pick, plan) {
     case 'pinball':
     case 'portal':
     case 'upside':
+    case 'sleigh':
+    case 'lights':
+    case 'cane':
+    case 'tree':
+    case 'frost':
+    case 'snowman':
       plan.mods[id] = true;
       break;
     case 'twinsies':
@@ -1146,6 +1152,10 @@ async function playTurn(team, i, r, alive) {
   if (plan.mods.blackhole) await board.openHole(team);
   if (plan.mods.portal) await board.openPortals();
   if (plan.mods.pinball) await board.spawnBumpers(team);
+  if (plan.mods.tree) await board.growTree();
+  if (plan.mods.frost) await board.freezeBoard();
+  if (plan.mods.lights) await board.hangLights();
+  if (plan.mods.snowman) await board.buildSnowman(team);
   if (!alive()) return;
 
   const nz = board.grid.spec.zones;
@@ -1539,10 +1549,10 @@ function bindGame() {
       }
       return;
     }
-    if (board.rocketArm) {
+    if (board.tapAction) {
       if (enter && !native) {
         e.preventDefault();
-        board.fireRocket();
+        board.tapAct();
       }
       return;
     }

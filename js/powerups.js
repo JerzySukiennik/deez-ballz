@@ -30,6 +30,12 @@ const I = {
   snowed: '<path d="M7 14.5a4 4 0 0 1 .4-8A5 5 0 0 1 17 7.2a3.6 3.6 0 0 1 0 7.3z"/><path d="M8 18.5v.01M12 19.5v.01M16 18.5v.01M10 22v.01M14 22v.01"/>',
   mistletoe: '<path d="M12 3.5V10"/><path d="M12 10C8 10 5 8 4 5c4 0 7 2 8 5zM12 10c4 0 7-2 8-5-4 0-7 2-8 5z"/><circle cx="10.3" cy="14" r="2"/><circle cx="13.7" cy="14" r="2"/><circle cx="12" cy="17.4" r="2"/>',
   silent: '<path d="M19.5 15A8 8 0 1 1 9.5 4a6.2 6.2 0 0 0 10 11z"/><path d="M15 4h3.5L15 8h3.5"/>',
+  sleigh: '<path d="M2.5 18.5h15a3 3 0 0 0 3-3"/><path d="M6.5 18.5v-2.5M14.5 18.5v-2.5"/><path d="M4 16h12.5L18 10h-7l-2.5 2.5H4z"/><path d="M9.5 10V6.5h4.5V10"/>',
+  lights: '<path d="M2.5 5c6 5 13 5 19 0"/><path d="M7 7.6v1.6M12 8.8v1.6M17 7.6v1.6"/><circle cx="7" cy="11.4" r="2.2"/><circle cx="12" cy="12.6" r="2.2"/><circle cx="17" cy="11.4" r="2.2"/>',
+  cane: '<path d="M9 21.5V8.5a4.5 4.5 0 0 1 9 0v1.5"/><path d="M7.5 12.5l3-2M7.5 16.5l3-2M7.5 20.5l3-2M13 4.4l-1.6 3.2"/>',
+  tree: '<path d="M12 2.5l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z"/><path d="M12 10.5 7 16h3l-4.5 4.5h13L14 16h3z"/>',
+  frost: '<path d="M9.5 14.5V5a2.5 2.5 0 0 1 5 0v9.5a4.5 4.5 0 1 1-5 0z"/><path d="M12 17.5V9"/><path d="M19 3v5M16.5 5.5h5"/>',
+  snowman: '<circle cx="12" cy="8" r="3.3"/><circle cx="12" cy="16.5" r="5"/><path d="M8.5 4.4h7M10 4.4V2h4v2.4M12 8.6l2.6.7M7.3 14.5 3.5 12M16.7 14.5l3.8-2.5"/>',
   fireworks: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
   disco: '<path d="M12 2.5v3.5"/><circle cx="12" cy="13.5" r="7.5"/><path d="M4.5 13.5h15M12 6v15M6 9.5h12M6 17.5h12"/>',
   popoff: '<path d="M10 2.5h4v4l2 3V20a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9.5l2-3z"/><path d="M8 13h8"/>',
@@ -66,6 +72,12 @@ export const POWERUPS = {
   chimney: { name: 'Chimney', icon: I.chimney, kind: 'drop', mode: 'xmas', weight: 1, desc: 'Your ball skips the top half of the board.' },
   snowed: { name: 'Snowed In', icon: I.snowed, kind: 'attack', mode: 'xmas', weight: 2, needs: 'team', desc: 'Pick a team. Snow covers the two best buckets on their next drop.' },
   mistletoe: { name: 'Mistletoe', icon: I.mistletoe, kind: 'drop', mode: 'xmas', weight: 2, needs: 'team', desc: 'Pick a team. You both get your points +10.' },
+  sleigh: { name: 'Sleigh Ride', icon: I.sleigh, kind: 'drop', mode: 'xmas', weight: 3, desc: 'Santa flies over and drops three presents. Each one pays its bucket.' },
+  lights: { name: 'Fairy Lights', icon: I.lights, kind: 'drop', mode: 'xmas', weight: 3, desc: 'Strings of lights hang over the board. Touch one to light it: +3 a bulb.' },
+  cane: { name: 'Candy Cane', icon: I.cane, kind: 'drop', mode: 'xmas', weight: 3, desc: 'A candy cane swings your ball on a ribbon. Tap to let go.' },
+  tree: { name: 'Christmas Tree', icon: I.tree, kind: 'drop', mode: 'xmas', weight: 3, desc: 'The pegs turn into a Christmas tree. The star on top pays +25.' },
+  frost: { name: 'Jack Frost', icon: I.frost, kind: 'drop', mode: 'xmas', weight: 3, desc: 'The board freezes over. Icy pegs pay double and bounce harder.' },
+  snowman: { name: 'Snowman', icon: I.snowman, kind: 'drop', mode: 'xmas', weight: 3, desc: 'A snowman blocks the board. Hit him and he bursts into three snowballs.' },
   silent: { name: 'Silent Night', icon: I.silent, kind: 'instant', mode: 'xmas', weight: 1, desc: 'No one else can use power-ups until your next turn.' },
   fireworks: { name: 'Fireworks', icon: I.fireworks, kind: 'drop', mode: 'newyear', weight: 3, desc: 'Blow the glass off every bucket.' },
   disco: { name: 'Disco Ball', icon: I.disco, kind: 'drop', mode: 'newyear', weight: 3, desc: 'Three random buckets pay ×2.' },
@@ -76,7 +88,7 @@ export const POWERUPS = {
 
 for (const [id, p] of Object.entries(POWERUPS)) p.id = id;
 
-export const SACK_POOL = ['bonk', 'twinsies', 'tesla', 'snowball', 'chimney', 'popoff', 'clingy', 'steer', 'laser', 'pinball'];
+export const SACK_POOL = ['bonk', 'twinsies', 'tesla', 'snowball', 'chimney', 'popoff', 'clingy', 'steer', 'laser', 'pinball', 'frost', 'lights'];
 
 export function iconSvg(id) {
   const p = POWERUPS[id];

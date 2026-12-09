@@ -3,7 +3,7 @@
 const NAMES = [
   'peg', 'solid', 'land', 'total', 'whoosh', 'thud', 'click', 'tick', 'reveal', 'okay', 'oops', 'score', 'win',
   'glass', 'zap', 'freeze', 'stretch', 'fling', 'cork', 'rocket', 'firework', 'unwrap', 'disco', 'snow', 'airdrop',
-  'deal', 'chimney', 'grow', 'pop', 'attack', 'power', 'star', 'wrong', 'thunk',
+  'deal', 'chimney', 'grow', 'pop', 'attack', 'power', 'star', 'wrong', 'thunk', 'sleigh', 'twinkle',
 ];
 const at = path => new URL(`../${path}`, import.meta.url).href;
 const MANIFEST = Object.fromEntries(NAMES.map(n => [n, at(`sounds/${n}.mp3`)]));
@@ -259,6 +259,46 @@ export class Sfx {
       case 'flip':
         this.play('whoosh', { vol: 0.8, rate: 0.7 });
         this.play('freeze', { vol: 0.4, rate: 1.5 });
+        break;
+      case 'sleigh':
+        this.play('sleigh', { vol: 0.85 });
+        break;
+      case 'present':
+        this.play('pop', { vol: 0.5, rate: jitter(0.1) * 1.35, gap: 0.03 });
+        break;
+      case 'twinkle':
+        this.play('twinkle', { vol: 0.5, rate: Math.min(2, 1 + (o.n || 0) * 0.07), gap: 0.03 });
+        break;
+      case 'lights':
+        this.play('twinkle', { vol: 0.45, rate: 0.75 });
+        this.play('whoosh', { vol: 0.3, rate: 1.2 });
+        break;
+      case 'tree':
+        this.play('grow', { vol: 0.8, rate: 1.15 });
+        this.play('twinkle', { vol: 0.35, rate: 0.85 });
+        break;
+      case 'treestar':
+        this.play('firework', { vol: 0.75, rate: 1.1 });
+        this.play('twinkle', { vol: 0.7, rate: 1.25 });
+        break;
+      case 'frost':
+        this.play('freeze', { vol: 0.95, rate: 0.85 });
+        this.play('glass', { vol: 0.22, rate: 1.6 });
+        break;
+      case 'snowman':
+        this.play('snow', { vol: 0.7, rate: jitter(0.1) * (1 + (o.n || 0) * 0.12) });
+        break;
+      case 'snowburst':
+        this.play('snow', { vol: 1, rate: 0.75 });
+        this.play('pop', { vol: 0.7, rate: 0.6 });
+        this.play('thud', { vol: 0.45 });
+        break;
+      case 'ribbon':
+        this.play('stretch', { vol: 0.75, rate: 1.2 });
+        break;
+      case 'snap':
+        this.play('fling', { vol: 0.9, rate: 1.1 });
+        this.play('cork', { vol: 0.35, rate: 1.4 });
         break;
     }
   }
