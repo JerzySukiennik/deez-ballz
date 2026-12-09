@@ -20,7 +20,7 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
    - Any question can carry a GIF.
 5. On a correct answer the team may play a power-up, then picks a zone along the top and the ball falls. Score = peg points + bucket value.
 6. At the start of every turn each bucket sits behind glass. The first ball to reach a bucket shatters the glass and bounces off it.
-7. Stars above some buckets pay out power-up cards: next turn the team picks one of them or skips.
+7. Stars above about half of the buckets pay out power-up cards: next turn the team picks one of them or skips. A team that goes a whole turn without a card gets two to pick from (Lucky star) on the next.
 8. After the last round the winner gets a trophy, a ranking (the last team "took the L") and a review of every question. **Keep playing** adds 1 to 10 more rounds and the game goes on with the same scores.
 
 ## Editor
@@ -60,8 +60,8 @@ The editor searches GIPHY through a small Cloudflare Worker in `worker/`, so the
 | Bubble Wrap | all | Blocks the next attack on your team. |
 | Smol | all | Pick a team. Their next ball is tiny and worth half. |
 | Sharing's Caring | all | The leader gives away 20%, split between everyone else. |
-| Landlord | all | Flag a bucket. Other teams landing there pay you rent this round. |
-| Bouncer | all | Guard a bucket. Other teams bounce off it this round. |
+| Landlord | all | Flag a bucket. Until your next turn, any other team landing there pays you half the bucket value. |
+| Bouncer | all | Guard a bucket. Until your next turn, other teams bounce off it. |
 | Copy Homework | all | Skip your drop and copy a team's last drop. |
 | Steer | all | Time stops mid-board, the camera zooms in, pull back and fling the ball. |
 | Tesla | all | The ball zaps nearby pegs with lightning. |

@@ -31,7 +31,7 @@ const pageFx = new PageFx($('#fx-bg'));
 const party = new Party($('#fx-top'));
 
 const setup = loadSetup();
-const game = { run: 0, teams: [], round: 0, rounds: 8, deck: [], deckPos: 0, log: [], paused: false, active: -1, asked: 0, rng: Math.random, brunoUsed: false, silentBy: null, flags: {}, recentPU: [] };
+const game = { run: 0, teams: [], round: 0, rounds: 8, deck: [], deckPos: 0, log: [], paused: false, active: -1, asked: 0, rng: Math.random, brunoUsed: false, silentBy: null, marks: [], recentPU: [] };
 let qs = null;
 let tray = null;
 let toastTimer = 0;
@@ -883,12 +883,21 @@ function glassLeft() {
 
 async function powerOffer(team) {
   const i = game.teams.indexOf(team);
-  const count = Math.min(team.stars, 4);
-  if (!count && !team.bonus.length) return null;
   if (game.silentBy != null && game.silentBy !== team.id) {
-    await toast('Silent Night: no power-ups');
+    if (team.stars || team.bonus.length) await toast('Silent Night: no power-ups');
     return null;
   }
+  if (!team.stars && !team.bonus.length) {
+    team.dry = (team.dry || 0) + 1;
+    if (team.dry < 2) return null;
+    team.stars = 2;
+    renderMeta(i);
+    flashRow(i, 'starbump');
+    sfx.play('star');
+    await toast('Lucky star: a free power-up', 1300);
+  }
+  team.dry = 0;
+  const count = Math.min(team.stars, 4);
   const bonus = team.bonus.splice(0);
   team.stars = 0;
   renderMeta(i);
@@ -898,6 +907,42 @@ async function powerOffer(team) {
   const ids = [...bonus, ...drawn];
   if (!ids.length) return null;
   return offer(team, ids);
+}
+
+function starCount(n) {
+  return Math.max(1, Math.min(n - 1, Math.round(n * 0.5 + game.rng() - 0.5)));
+}
+
+function addMark(kind, bucket, team) {
+  game.marks = game.marks.filter(m => m.kind !== kind || m.bucket !== bucket);
+  game.marks.push({ kind, bucket, team, n: board.buckets.length });
+  if (kind === 'flag') board.setFlag(bucket, team.color);
+  else board.setBouncer(bucket, team.id, team.color);
+}
+
+function markOwner(kind, bucket) {
+  const m = game.marks.find(x => x.kind === kind && x.bucket === bucket);
+  return m ? m.team : null;
+}
+
+function clearMarks(team) {
+  for (const m of game.marks) if (m.team === team) board.clearMark(m.kind, m.bucket);
+  game.marks = game.marks.filter(m => m.team !== team);
+}
+
+function restoreMarks() {
+  const n = board.buckets.length;
+  const seen = new Set();
+  game.marks = game.marks.filter(m => {
+    const i = Math.min(n - 1, Math.floor(((m.bucket + 0.5) * n) / m.n));
+    if (seen.has(m.kind + i)) return false;
+    seen.add(m.kind + i);
+    m.bucket = i;
+    m.n = n;
+    if (m.kind === 'flag') board.setFlag(i, m.team.color);
+    else board.setBouncer(i, m.team.id, m.team.color, true);
+    return true;
+  });
 }
 
 async function attack(team, target, id) {
@@ -957,12 +1002,11 @@ async function applyPower(team, pick, plan) {
       board.setCall(bucket, team.color);
       break;
     case 'landlord':
-      game.flags[bucket] = team;
-      board.setFlag(bucket, team.color);
+      addMark('flag', bucket, team);
       sfx.play('power', { rate: 0.8 });
       break;
     case 'bouncer':
-      board.setBouncer(bucket, team.id, team.color);
+      addMark('bouncer', bucket, team);
       break;
     case 'bubble':
       team.fx.bubble = true;
@@ -1035,11 +1079,12 @@ function median(values) {
 
 async function playTurn(team, i, r, alive) {
   setActive(i);
+  clearMarks(team);
   if (game.silentBy === team.id) {
     game.silentBy = null;
     renderAllMeta();
   }
-  const starBuckets = setup.powerups ? (game.rng() < 0.6 ? 1 : 2) : 0;
+  const starBuckets = setup.powerups ? starCount(board.buckets.length) : 0;
   await board.turnIntro(team, r, starBuckets);
   if (!alive()) return;
   await board.waitTap();
@@ -1183,18 +1228,20 @@ async function playTurn(team, i, r, alive) {
   const pays = [];
   let mine = total;
   for (const rr of res.results) {
-    const owner = game.flags[rr.bucket];
+    const owner = markOwner('flag', rr.bucket);
     if (owner && owner !== team) {
       const rent = Math.min(mine, Math.round(rr.value * 0.5));
       if (rent > 0) {
         mine -= rent;
         pays.push({ team: owner, amount: rent });
+        board.rentHit(rr.bucket, rent, owner.color);
       }
     }
   }
   const main = thanksTo || team;
   if (thanksTo) toast(`Thanks, bro! ${thanksTo.name} takes it`);
-  else if (pays.length) toast(`Rent to ${pays[0].team.name}`);
+  else if (pays.length) toast(`${team.name} pays rent to ${pays[0].team.name}`);
+  if (pays.length) await sleep(650);
   if (plan.mistletoe) pays.unshift({ team: main, amount: mine + 10 }, { team: plan.mistletoe, amount: mine + 10 });
   else pays.unshift({ team: main, amount: mine });
   await payOut(pays);
@@ -1207,7 +1254,7 @@ async function startGame() {
   const alive = () => run === game.run;
   sfx.play('click');
   sfx.setMusic(setup.theme);
-  game.teams = setup.teams.map((t, i) => ({ id: i, name: t.name.trim() || `Team ${i + 1}`, color: TEAM_COLORS[t.color], score: 0, stars: 0, lastDrop: 0, fx: {}, bonus: [] }));
+  game.teams = setup.teams.map((t, i) => ({ id: i, name: t.name.trim() || `Team ${i + 1}`, color: TEAM_COLORS[t.color], score: 0, stars: 0, dry: 0, lastDrop: 0, fx: {}, bonus: [] }));
   game.rounds = setup.rounds;
   game.log = [];
   game.source = deckQuestions(setup.deck);
@@ -1219,7 +1266,7 @@ async function startGame() {
   game.brunoUsed = false;
   game.recentPU = [];
   game.silentBy = null;
-  game.flags = {};
+  game.marks = [];
   game.rng = mulberry32((Math.random() * 2 ** 32) >>> 0);
   qs = null;
   await hideTray();
@@ -1243,11 +1290,11 @@ async function startGame() {
 async function playRounds(from, alive) {
   for (let r = from; r <= game.rounds; r++) {
     game.round = r;
-    game.flags = {};
     updateRound(r);
     setActive(-1);
     await board.roundIntro(r);
     if (!alive()) return;
+    restoreMarks();
     if (r === game.rounds && game.rounds >= 2 && setup.powerups && setup.theme !== 'xmas' && game.teams.length >= 2 && !game.brunoUsed && !(setup.puOff || []).includes('bruno')) {
       const low = Math.min(...game.teams.map(t => t.score));
       const last = game.teams.filter(t => t.score === low).pop();

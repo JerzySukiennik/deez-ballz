@@ -2039,29 +2039,100 @@ export class Board {
     this.wake();
   }
 
-  setBouncer(i, owner, color) {
+  setBouncer(i, owner, color, quiet = false) {
     const b = this.buckets[i];
-    if (b.lid && b.lid.kind === 'glass') this.shatter(i * (W / this.buckets.length), W / this.buckets.length);
-    b.lid = { kind: 'bouncer', owner, color, a: 0, wob: 1 };
-    this.tween(0.45, k => (b.lid && (b.lid.a = k)), ease.outBack);
-    this.sound('bumper', { imp: 300 });
+    if (!quiet && b.lid && b.lid.kind === 'glass') this.shatter(i * (W / this.buckets.length), W / this.buckets.length);
+    const lid = (b.lid = { kind: 'bouncer', owner, color, a: 0, wob: 1 });
+    this.tween(0.45, k => (lid.a = k), ease.outBack);
+    if (!quiet) this.sound('bumper', { imp: 300 });
   }
 
   setFlag(i, color) {
     const b = this.buckets[i];
-    b.flag = { color, a: 0 };
-    this.tween(0.45, k => (b.flag && (b.flag.a = k)), ease.outBack);
+    const f = (b.flag = { color, a: 0, bump: 0 });
+    this.tween(0.5, k => (f.a = k), ease.outBack);
+    const { x, y } = this.bucketBox(i);
+    this.burst(x + 14, y, 10, [color, '#FFFFFF'], 'dot', 60, 200, 0.5, 120);
+  }
+
+  clearMark(kind, i) {
+    const b = this.buckets[i];
+    if (!b) return;
+    if (kind === 'flag') {
+      const f = b.flag;
+      if (!f) return;
+      const a0 = f.a;
+      this.tween(0.28, k => (f.a = a0 * (1 - k)), ease.inBack).then(() => {
+        if (b.flag === f) b.flag = null;
+      });
+      return;
+    }
+    if (b.lid && b.lid.kind === 'bouncer') b.lid = null;
+    else if (b.lid && b.lid.prev && b.lid.prev.kind === 'bouncer') b.lid.prev = null;
+    else return;
+    this.burst((i + 0.5) * (W / this.buckets.length), LID_Y - 4, 10, [this.theme.ink, '#FFFFFF'], 'dot', 40, 140, 0.5, 40);
+    this.wake();
+  }
+
+  rentHit(i, amount, color) {
+    const b = this.buckets[i];
+    if (!b) return;
+    const { x, y, w } = this.bucketBox(i);
+    const f = b.flag;
+    if (f) this.tween(0.7, k => (f.bump = 1 - k), ease.outCubic);
+    this.floaters.push({ x: clamp(x + w / 2, 80, W - 80), y: y - 70, str: `Rent +${amount}`, color, t: 0, size: 28, life: 1.5 });
+    this.burst(x + 30, y - 46, 14, [color, '#FFFFFF'], 'dot', 80, 240, 0.6, 120);
+    this.sound('bump');
+    this.wake();
+  }
+
+  drawFlag(g, x, y, f) {
+    const t = this.theme;
+    const s = f.a * (1 + (f.bump || 0) * 0.22);
+    g.save();
+    g.translate(x + 14, y + 2);
+    g.scale(s, s);
+    g.rotate(-(f.bump || 0) * 0.18);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(0, -58);
+    g.strokeStyle = t.ink;
+    g.lineWidth = 6;
+    g.stroke();
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = 2.4;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(1, -56);
+    g.quadraticCurveTo(18, -63, 36, -54);
+    g.lineTo(26, -45);
+    g.lineTo(36, -36);
+    g.quadraticCurveTo(18, -44, 1, -36);
+    g.closePath();
+    g.fillStyle = f.color;
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 3;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(6, -52);
+    g.quadraticCurveTo(15, -56, 24, -52);
+    g.strokeStyle = rgba('#FFFFFF', 0.6);
+    g.lineWidth = 2.5;
+    g.stroke();
+    circle(g, 0, -61, 4.5);
+    g.fillStyle = '#FFFFFF';
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 2.5;
+    g.stroke();
+    g.restore();
   }
 
   setCall(i, color) {
     this.buckets[i].call = { color };
-  }
-
-  clearRoundMarks() {
-    for (const b of this.buckets) {
-      b.flag = null;
-      if (b.lid && b.lid.kind === 'bouncer') b.lid = null;
-    }
   }
 
   counterClient() {
@@ -2571,29 +2642,6 @@ export class Board {
         text(g, '×2', 0, 0, 15, t.ink, '', 0);
         g.restore();
       }
-      if (b.flag && b.flag.a > 0.01) {
-        const fx = x + 10;
-        const fy = y + LIP + 4;
-        g.save();
-        g.translate(fx, fy);
-        g.scale(b.flag.a, b.flag.a);
-        g.strokeStyle = t.ink;
-        g.lineWidth = 3;
-        g.beginPath();
-        g.moveTo(0, 22);
-        g.lineTo(0, -16);
-        g.stroke();
-        g.beginPath();
-        g.moveTo(0, -16);
-        g.lineTo(18, -10);
-        g.lineTo(0, -3);
-        g.closePath();
-        g.fillStyle = b.flag.color;
-        g.fill();
-        g.lineWidth = 2.2;
-        g.stroke();
-        g.restore();
-      }
       if (b.stars > 0 && b.starA > 0.01) {
         g.save();
         g.translate(x + w / 2, y - 20);
@@ -2602,10 +2650,12 @@ export class Board {
         g.restore();
       }
       const lid = b.lid;
-      if (!lid) return;
-      if (lid.kind === 'glass') t.drawGlass(g, x - 2, w + 4, b.glassA ?? 1);
-      else if (lid.kind === 'snow') this.drawSnowLid(g, x, w, lid);
-      else if (lid.kind === 'bouncer') this.drawBouncer(g, x, w, lid);
+      if (lid) {
+        if (lid.kind === 'glass') t.drawGlass(g, x - 2, w + 4, b.glassA ?? 1);
+        else if (lid.kind === 'snow') this.drawSnowLid(g, x, w, lid);
+        else if (lid.kind === 'bouncer') this.drawBouncer(g, x, w, lid);
+      }
+      if (b.flag && b.flag.a > 0.01) this.drawFlag(g, x, y, b.flag);
     });
   }
 
