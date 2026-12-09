@@ -9,6 +9,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def translate_path(self, path):
+        p = super().translate_path(path)
+        if not os.path.exists(p) and os.path.exists(p + ".html"):
+            return p + ".html"
+        return p
+
     def log_message(self, *a):
         pass
 

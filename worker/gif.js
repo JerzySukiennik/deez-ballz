@@ -1,5 +1,5 @@
 // Deez Ballz: GIPHY search proxy. Keeps the API key on the server, answers only the game's own pages, limits each IP and caches results.
-const ORIGINS = [/^https:\/\/deez-ballz\.gzowo\.fun$/, /^https:\/\/jerzysukiennik\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
+const ORIGINS = [/^https:\/\/balz\.gzowo\.fun$/, /^https:\/\/jerzysukiennik\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const PAGE = 24;
 const TTL = 6 * 3600 * 1000;
 const MAX_CACHE = 300;

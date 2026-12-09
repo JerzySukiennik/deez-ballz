@@ -5,10 +5,11 @@ const NAMES = [
   'glass', 'zap', 'freeze', 'stretch', 'fling', 'cork', 'rocket', 'firework', 'unwrap', 'disco', 'snow', 'airdrop',
   'deal', 'chimney', 'grow', 'pop', 'attack', 'power', 'star', 'wrong', 'thunk',
 ];
-const MANIFEST = Object.fromEntries(NAMES.map(n => [n, `sounds/${n}.mp3`]));
-for (let i = 1; i <= 5; i++) MANIFEST['bruno' + i] = `sounds/bruno/${i}.mp3`;
-MANIFEST['bruno-long'] = 'sounds/bruno/long.mp3';
-const MUSIC = { xmas: 'music/jingle.mp3', newyear: 'music/drop.mp3' };
+const at = path => new URL(`../${path}`, import.meta.url).href;
+const MANIFEST = Object.fromEntries(NAMES.map(n => [n, at(`sounds/${n}.mp3`)]));
+for (let i = 1; i <= 5; i++) MANIFEST['bruno' + i] = at(`sounds/bruno/${i}.mp3`);
+MANIFEST['bruno-long'] = at('sounds/bruno/long.mp3');
+const MUSIC = { xmas: at('music/jingle.mp3'), newyear: at('music/drop.mp3') };
 const MUSIC_VOL = 0.34;
 
 export class Sfx {

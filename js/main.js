@@ -6,7 +6,7 @@ import { PageFx, Party } from './fx.js';
 import { Sfx } from './audio.js';
 import { DECK } from './deck.js';
 import { DEMO, deckList, deckQuestions } from './decks.js';
-import { initEditor, openEditor } from './editor.js';
+import { initEditor, openEditor, leaveEditor } from './editor.js';
 import { POWERUPS, SACK_POOL, iconSvg, badgeSvg, drawOffer } from './powerups.js';
 import { shuffle, sleep, mulberry32, clamp } from './util.js';
 
@@ -182,8 +182,7 @@ function bindSetup() {
   });
   $('#b-editor').addEventListener('click', () => {
     sfx.play('click');
-    board.stopAttract();
-    openEditor();
+    enterEditor(true);
   });
   $$('#theme-seg button, #menu-theme button').forEach(b =>
     b.addEventListener('click', () => {
@@ -1512,13 +1511,46 @@ function updateSoundBtn() {
   $('#b-sound').setAttribute('aria-pressed', String(!sfx.muted));
 }
 
-async function closeEditor() {
+const HOME = new URL('./', location.href);
+HOME.search = '';
+HOME.hash = '';
+const EDITOR_URL = new URL('editor', HOME);
+const atEditor = () => /\/editor(\.html)?$/.test(location.pathname) || new URLSearchParams(location.search).has('editor');
+
+function enterEditor(push) {
+  board.stopAttract();
+  if (push) history.pushState({ ed: 1 }, '', EDITOR_URL);
+  openEditor();
+}
+
+async function closeEditor(fromHistory) {
+  if (fromHistory !== true) {
+    if (history.state?.ed === 1) {
+      history.back();
+      return;
+    }
+    history.replaceState(null, '', HOME);
+  }
   renderDeckSelect();
   await showScreen('title');
   board.startAttract();
 }
 
+addEventListener('popstate', () => {
+  const screen = document.body.dataset.screen;
+  if (atEditor() && screen === 'title') enterEditor(false);
+  else if (!atEditor() && screen === 'editor') {
+    leaveEditor();
+    closeEditor(true);
+  }
+});
+
 async function init() {
+  const direct = atEditor();
+  if (direct) {
+    history.replaceState({ ed: 0 }, '', EDITOR_URL);
+    document.body.dataset.screen = 'editor';
+  }
   bindSetup();
   bindGame();
   renderTeamList();
@@ -1532,7 +1564,8 @@ async function init() {
   new ResizeObserver(() => fitBoard()).observe($('#app'));
   mobileMq.addEventListener('change', fitBoard);
   fitBoard();
-  board.startAttract();
+  if (direct) openEditor();
+  else board.startAttract();
   document.body.classList.add('ready');
   sfx.load().then(() => {
     if (!sfx.available) return;

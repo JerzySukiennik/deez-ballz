@@ -102,6 +102,11 @@ export function openEditor() {
   root.classList.add('enter');
 }
 
+export function leaveEditor() {
+  flush();
+  $('#bulk').hidden = true;
+}
+
 function close() {
   flush();
   ctx.sfx.play('click');
