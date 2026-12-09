@@ -199,23 +199,35 @@ const base = {
     text(g, label, x + w / 2, y + h / 2, 24, hot > 0.5 ? this.zoneHotText : this.zoneText, '', 0);
   },
 
-  drawGlass(g, x, w, a = 1) {
+  drawGlass(g, x, w, k = 1) {
+    if (k <= 0.001) return;
+    const x0 = x + 4;
+    const pw = w - 8;
+    const y = LID_Y - 3;
+    const rw = pw * Math.min(1, k);
     g.save();
-    g.globalAlpha = a;
-    rr(g, x + 3, LID_Y - 4, w - 6, 8, 3);
+    rr(g, x0, y, rw, 6, 3);
     g.fillStyle = this.glass;
     g.fill();
-    g.strokeStyle = 'rgba(255,255,255,0.85)';
-    g.lineWidth = 1.5;
-    g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,0.9)';
-    g.lineWidth = 2;
+    g.fillStyle = 'rgba(255,255,255,0.75)';
+    g.fillRect(x0 + 3, y + 1, Math.max(0, rw - 6), 1.3);
+    g.strokeStyle = 'rgba(255,255,255,0.55)';
+    g.lineWidth = 1.4;
+    g.lineCap = 'round';
     g.beginPath();
-    g.moveTo(x + w * 0.2, LID_Y + 2);
-    g.lineTo(x + w * 0.2 + 6, LID_Y - 2);
-    g.moveTo(x + w * 0.28, LID_Y + 2);
-    g.lineTo(x + w * 0.28 + 3, LID_Y);
+    for (const [f, d] of [[0.22, 5], [0.3, 3]]) {
+      const gx = x0 + pw * f;
+      if (gx + d < x0 + rw) {
+        g.moveTo(gx, y + 4.6);
+        g.lineTo(gx + d, y + 1.6);
+      }
+    }
     g.stroke();
+    if (k < 1) {
+      g.fillStyle = `rgba(255,255,255,${0.95 * (1 - k)})`;
+      rr(g, x0 + rw - 2.5, y - 3, 2.5, 12, 1.25);
+      g.fill();
+    }
     g.restore();
   },
 
@@ -254,7 +266,7 @@ const classic = {
   zoneHotText: '#1D1A3A',
   lane: 'rgba(46, 42, 85, 0.08)',
   buckets: ['#FF6A55', '#FFC93C', '#3FC1FF', '#7BDD52', '#FF5FA8', '#A57BFF', '#FF9A3C'],
-  glass: 'rgba(190, 232, 255, 0.55)',
+  glass: 'rgba(205, 238, 255, 0.34)',
   star: '#FFD12E',
   num: '#FFFFFF',
   counter: '#FFFFFF',
@@ -284,7 +296,7 @@ const xmas = {
   zoneHotText: '#1B1F33',
   lane: 'rgba(31, 149, 88, 0.09)',
   buckets: ['#F5B700', '#1F9558', '#2F7BF5', '#8E5BE0', '#FF6FA8', '#14AFA9', '#FF8A3C'],
-  glass: 'rgba(200, 228, 255, 0.6)',
+  glass: 'rgba(215, 236, 255, 0.38)',
   star: '#FFD84A',
   num: '#FFFFFF',
   counter: '#FFFFFF',
@@ -314,7 +326,7 @@ const newyear = {
   zoneHotText: '#17152F',
   lane: 'rgba(242, 193, 78, 0.08)',
   buckets: ['#F2C14E', '#C3CBE0', '#F28AB2', '#6FD0FF', '#B48CFF', '#FF8F5A', '#55DDB0'],
-  glass: 'rgba(220, 235, 255, 0.4)',
+  glass: 'rgba(225, 238, 255, 0.3)',
   star: '#FFD66B',
   num: '#FFFFFF',
   counter: '#FFFFFF',

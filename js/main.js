@@ -314,8 +314,10 @@ function renderTeams() {
   ol.innerHTML = '';
   game.teams.forEach((t, i) => {
     const li = document.createElement('li');
-    li.className = 'team';
+    li.className = 'team enter';
     li.style.setProperty('--c', t.color);
+    li.style.setProperty('--i', i);
+    li.addEventListener('animationend', e => e.animationName === 'team-in' && li.classList.remove('enter'));
     li.innerHTML = '<span class="dot"></span><div class="tmid"><span class="name"></span><span class="meta"></span></div><span class="score">0</span>';
     li.querySelector('.name').textContent = t.name;
     li.addEventListener('click', () => {
@@ -686,31 +688,6 @@ async function flyStars(team, results) {
   }
 }
 
-const tip = document.createElement('div');
-tip.className = 'pu-tip';
-tip.hidden = true;
-tip.innerHTML = '<b></b><span></span>';
-document.body.append(tip);
-
-function showTip(el, id) {
-  if (!document.body.classList.contains('tray-side') || !matchMedia('(hover: hover)').matches || el.classList.contains('sel')) return hideTip();
-  const p = POWERUPS[id];
-  tip.querySelector('b').textContent = p.name;
-  tip.querySelector('span').textContent = p.desc;
-  tip.classList.toggle('legendary', !!p.legendary);
-  const r = el.getBoundingClientRect();
-  tip.style.left = `${r.right + 16}px`;
-  tip.style.top = `${r.top + r.height / 2}px`;
-  tip.hidden = false;
-  tip.classList.toggle('in', false);
-  void tip.offsetWidth;
-  tip.classList.toggle('in', true);
-}
-
-function hideTip() {
-  tip.hidden = true;
-}
-
 function showTray(team, title, hint) {
   const el = $('#tray-in');
   $('#tray-dot').style.setProperty('--c', team.color);
@@ -728,7 +705,6 @@ function showTray(team, title, hint) {
 
 async function hideTray() {
   const el = $('#tray-in');
-  hideTip();
   board.cancelPick();
   game.teams.forEach((_, i) => teamRow(i)?.classList.remove('pickable'));
   tray = null;
@@ -762,19 +738,17 @@ function chooseCard(team, ids) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'pcard' + (p.legendary ? ' legendary' : '');
-      b.style.setProperty('--d', `${i * 0.09}s`);
-      b.innerHTML = `<span class="pc-ico">${iconSvg(id)}</span><span class="pc-txt"><b></b><small></small></span><kbd>${i + 1}</kbd>`;
+      b.style.setProperty('--d', `${0.06 + i * 0.07}s`);
+      b.innerHTML = `<span class="pc-ico">${iconSvg(id)}</span><span class="pc-txt"><b></b><small></small></span><kbd>${i + 1}</kbd><span class="pc-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
       b.querySelector('b').textContent = p.name;
       b.querySelector('small').textContent = p.desc;
       b.addEventListener('click', () => {
         if (tray && tray.mode === 'cards' && tray.sel === i) useCard();
         else selectCard(i);
       });
-      b.addEventListener('pointerenter', () => showTip(b, id));
-      b.addEventListener('pointerleave', hideTip);
       li.append(b);
       ol.append(li);
-      setTimeout(() => sfx.play('deal', { rate: 1 + i * 0.06 }), 60 + i * 90);
+      setTimeout(() => sfx.play('deal', { rate: 1 + i * 0.06 }), 60 + i * 70);
     });
   });
 }
@@ -783,7 +757,6 @@ function selectCard(i) {
   if (!tray || tray.mode !== 'cards' || i < 0 || i >= tray.ids.length) return;
   tray.sel = i;
   $$('#cards .pcard').forEach((b, k) => b.classList.toggle('sel', k === i));
-  hideTip();
   $('#t-use').disabled = false;
   sfx.play('tick', { vol: 0.5 });
 }

@@ -32,7 +32,10 @@
 :root {
   --font: 'Nunito', system-ui, sans-serif;
   --font-display: 'Grandstander', 'Nunito', system-ui, sans-serif;
-  --ease-pop: cubic-bezier(0.3, 1.6, 0.5, 1);
+  --ease-pop: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --spring: cubic-bezier(0.34, 1.3, 0.64, 1);
   --ink-dark: #1d1a3a;
   --sky: #3fc1ff;
   --lime: #7bdd52;
@@ -48,6 +51,12 @@
   --isl-h: 700px;
   --isl-y: 0px;
   --isl-sh: 10px;
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.0366, 0.1275, 0.2488, 0.3822, 0.5147, 0.6374, 0.7452, 0.8354, 0.9075, 0.9626, 1.0023, 1.0289, 1.0449, 1.0526, 1.0542, 1.0515, 1.0462, 1.0394, 1.0322, 1.025, 1.0185, 1.0128, 1.0081, 1.0044, 1.0016, 0.9996, 0.9982, 1);
+  }
 }
 
 body[data-theme='classic'] {
@@ -328,6 +337,36 @@ body[data-screen='game'] .setup {
   place-items: center;
 }
 
+body[data-screen='game'] .board-holder {
+  animation: board-in 0.65s var(--spring) backwards;
+}
+
+@keyframes board-in {
+  from {
+    transform: translateY(16px) scale(0.97);
+    opacity: 0;
+  }
+}
+
+@keyframes side-in {
+  from {
+    transform: translateX(26px);
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+
+.team.enter {
+  animation: team-in 0.5s var(--spring) calc(0.18s + var(--i, 0) * 0.06s) backwards;
+}
+
+@keyframes team-in {
+  from {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+}
+
 #board {
   display: block;
   touch-action: none;
@@ -524,7 +563,7 @@ body[data-screen='game'].tray-side .tray {
 
 .logo-face {
   transform-origin: 280px 140px;
-  animation: logo-in 0.8s var(--ease-pop) both;
+  animation: logo-in 0.8s var(--spring) both;
 }
 
 .logo-ball {
@@ -578,8 +617,9 @@ body[data-screen='game'].tray-side .tray {
 
 @keyframes logo-in {
   from {
-    transform: scale(0.6) rotate(-6deg);
+    transform: scale(0.84) rotate(-4deg);
     opacity: 0;
+    filter: blur(8px);
   }
   to {
     transform: none;
@@ -601,13 +641,14 @@ body[data-screen='game'].tray-side .tray {
   gap: 14px;
   padding: 20px 20px 22px;
   flex: none;
-  animation: rise 0.6s 0.1s var(--ease-pop) both;
+  animation: rise 0.65s 0.12s var(--spring) both;
 }
 
 @keyframes rise {
   from {
-    transform: translateY(40px) scale(0.94);
+    transform: translateY(26px) scale(0.97);
     opacity: 0;
+    filter: blur(6px);
   }
   to {
     transform: none;
@@ -802,7 +843,7 @@ body[data-screen='game'].tray-side .tray {
 
 @keyframes pop-in {
   from {
-    transform: scale(0.6);
+    transform: scale(0.82);
     opacity: 0;
   }
   to {
@@ -875,6 +916,7 @@ body[data-screen='game'].tray-side .tray {
 }
 
 body[data-screen='game'] .side {
+  animation: side-in 0.6s var(--spring) 0.06s backwards;
   flex: none;
   width: var(--sw);
   height: var(--isl-h);
@@ -1090,8 +1132,8 @@ body[data-screen='game'] .side {
 }
 
 @keyframes score-bump {
-  30% {
-    transform: scale(1.4);
+  35% {
+    transform: scale(1.16);
   }
 }
 
@@ -1143,7 +1185,7 @@ body[data-screen='game'] .side {
 
 @keyframes pill-pop {
   40% {
-    transform: scale(1.12) rotate(-3deg);
+    transform: scale(1.07) rotate(-2deg);
   }
 }
 
@@ -1178,24 +1220,26 @@ body:not(.tray-side) .tray-in {
 }
 
 .tray-in.in {
-  animation: tray-in 0.45s var(--ease-pop) both;
+  animation: tray-in 0.5s var(--spring) both;
 }
 
 .tray-in.out {
-  animation: tray-out 0.22s ease-in both;
+  animation: tray-out 0.2s var(--ease-in) both;
 }
 
 @keyframes tray-in {
   from {
-    transform: translateX(-30px) scale(0.92);
+    transform: translateX(-16px) scale(0.97);
     opacity: 0;
+    filter: blur(6px);
   }
 }
 
 @keyframes tray-out {
   to {
-    transform: translateX(-20px) scale(0.94);
+    transform: translateX(-10px) scale(0.98);
     opacity: 0;
+    filter: blur(4px);
   }
 }
 
@@ -1237,8 +1281,8 @@ body[data-theme='xmas'] .tray-hint {
 .cards,
 .targets {
   list-style: none;
-  margin: 0;
-  padding: 2px;
+  margin: -5px;
+  padding: 7px;
   display: flex;
   flex-direction: column;
   gap: calc(9px * var(--sk));
@@ -1267,18 +1311,57 @@ body:not(.tray-side) .cards {
   border-radius: calc(16px * var(--sk));
   box-shadow: 0 4px 0 var(--line);
   cursor: pointer;
-  animation: deal 0.5s var(--ease-pop) var(--d, 0s) both;
-  transition: transform 0.2s var(--ease-pop), background-color 0.2s, box-shadow 0.2s;
+  animation: deal 0.5s var(--spring) var(--d, 0s) backwards;
+  transition: transform 0.22s var(--ease-out), background-color 0.18s, box-shadow 0.18s;
 }
 
 .pcard:hover {
   transform: translateY(-2px);
 }
 
+.pcard:active {
+  transform: translateY(1px);
+  transition-duration: 0.08s;
+}
+
 .pcard.sel {
-  transform: translateX(calc(6px * var(--sk))) scale(1.03);
+  transform: translateY(-2px);
   background: var(--card-2);
   box-shadow: 0 4px 0 var(--line), 0 0 0 4px var(--sky);
+}
+
+.pc-ok {
+  position: absolute;
+  top: calc(5px * var(--sk));
+  right: calc(5px * var(--sk));
+  width: calc(22px * var(--sk));
+  height: calc(22px * var(--sk));
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--sky);
+  border: 2.5px solid var(--line);
+  color: #ffffff;
+  transform: scale(0);
+  transition: transform 0.3s var(--spring);
+}
+
+.pc-ok svg {
+  width: 62%;
+  height: 62%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pcard.sel .pc-ok {
+  transform: scale(1);
+}
+
+.pcard.sel kbd {
+  opacity: 0;
 }
 
 body[data-theme='newyear'] .pcard.sel {
@@ -1287,8 +1370,9 @@ body[data-theme='newyear'] .pcard.sel {
 
 @keyframes deal {
   from {
-    transform: translate(-50px, 10px) rotate(-10deg) scale(0.8);
+    transform: translate(-14px, 6px) scale(0.96);
     opacity: 0;
+    filter: blur(4px);
   }
 }
 
@@ -1329,74 +1413,32 @@ body[data-theme='xmas'] .pc-ico {
   padding-top: 0.08em;
 }
 
+body.tray-side .pcard {
+  grid-template-columns: calc(34px * var(--sk)) minmax(0, 1fr);
+  row-gap: calc(6px * var(--sk));
+  padding-right: calc(14px * var(--sk));
+}
+
+body.tray-side .pcard .pc-ico {
+  width: calc(34px * var(--sk));
+  height: calc(34px * var(--sk));
+  border-width: 2.5px;
+}
+
+body.tray-side .pc-txt {
+  display: contents;
+}
+
+body.tray-side .pc-txt small {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
 .pc-txt small {
   font: 600 calc(13.5px * var(--sk)) / 1.25 var(--font);
   opacity: 0.8;
-  display: none;
+  display: block;
   margin-top: 2px;
-}
-
-.pcard.sel small,
-body:not(.tray-side) .pcard small {
-  display: block;
-}
-
-.pu-tip {
-  position: fixed;
-  z-index: 30;
-  width: calc(250px * var(--sk));
-  padding: calc(11px * var(--sk)) calc(14px * var(--sk)) calc(12px * var(--sk));
-  translate: 0 -50%;
-  background: var(--row);
-  color: var(--row-text);
-  border: 3px solid var(--ink-dark);
-  border-radius: calc(16px * var(--sk));
-  box-shadow: 0 5px 0 var(--ink-dark);
-  pointer-events: none;
-  transform-origin: left center;
-}
-
-.pu-tip::before {
-  content: '';
-  position: absolute;
-  left: calc(-11px * var(--sk));
-  top: 50%;
-  width: calc(16px * var(--sk));
-  height: calc(16px * var(--sk));
-  translate: 0 -50%;
-  rotate: 45deg;
-  background: inherit;
-  border-left: 3px solid var(--ink-dark);
-  border-bottom: 3px solid var(--ink-dark);
-  border-radius: 0 0 0 4px;
-}
-
-.pu-tip.in {
-  animation: tip-in 0.22s var(--ease-pop) both;
-}
-
-.pu-tip b {
-  display: block;
-  font: 800 calc(19px * var(--sk)) / 1.1 var(--font-display);
-}
-
-.pu-tip span {
-  display: block;
-  margin-top: 3px;
-  font: 700 calc(15px * var(--sk)) / 1.3 var(--font);
-  opacity: 0.85;
-}
-
-.pu-tip.legendary {
-  background: linear-gradient(135deg, #fff4c2, #ffd66b);
-  color: var(--ink-dark);
-}
-
-@keyframes tip-in {
-  from {
-    opacity: 0;
-    transform: translateX(-8px) scale(0.92);
-  }
 }
 
 .pcard kbd {
@@ -1405,13 +1447,14 @@ body:not(.tray-side) .pcard small {
   right: 7px;
   font: 700 12px/1 var(--font);
   opacity: 0.45;
+  transition: opacity 0.15s;
 }
 
 .pcard.legendary {
   background: linear-gradient(115deg, #2a2b30 0%, #4a4c55 40%, #8a8e99 50%, #4a4c55 60%, #2a2b30 100%);
   background-size: 260% 100%;
   color: #ffffff;
-  animation: deal 0.5s var(--ease-pop) var(--d, 0s) both, shine 2.4s linear infinite;
+  animation: deal 0.5s var(--spring) var(--d, 0s) backwards, shine 2.4s linear infinite;
 }
 
 .pcard.legendary .pc-ico {
@@ -1510,17 +1553,18 @@ body:not(.tray-side) .pcard small {
 }
 
 .qcard.in {
-  animation: card-in 0.55s var(--ease-pop) both;
+  animation: card-in 0.55s var(--spring) both;
 }
 
 .qcard.out {
-  animation: card-out 0.24s ease-in both;
+  animation: card-out 0.2s var(--ease-in) both;
 }
 
 @keyframes card-in {
   from {
-    transform: translateY(70px) scale(0.86) rotate(-2.5deg);
+    transform: translateY(32px) scale(0.95);
     opacity: 0;
+    filter: blur(8px);
   }
   to {
     transform: none;
@@ -1530,8 +1574,9 @@ body:not(.tray-side) .pcard small {
 
 @keyframes card-out {
   to {
-    transform: translateY(40px) scale(0.9) rotate(2deg);
+    transform: translateY(16px) scale(0.97);
     opacity: 0;
+    filter: blur(4px);
   }
 }
 
@@ -1768,7 +1813,7 @@ body:not(.tray-side) .pcard small {
   border-style: solid;
   border-color: var(--line);
   background: var(--card-2);
-  animation: flip-in 0.5s var(--ease-pop);
+  animation: flip-in 0.55s var(--spring);
 }
 
 .qanswer.revealed span {
@@ -1777,7 +1822,8 @@ body:not(.tray-side) .pcard small {
 
 @keyframes flip-in {
   from {
-    transform: perspective(600px) rotateX(80deg) scale(0.9);
+    transform: perspective(600px) rotateX(70deg) scale(0.96);
+    opacity: 0;
   }
   to {
     transform: none;
@@ -1839,8 +1885,8 @@ body:not(.tray-side) .pcard small {
 
 @keyframes hint {
   50% {
-    transform: scale(1.07);
-    box-shadow: 0 5px 0 var(--shadow), 0 0 0 6px rgba(255, 255, 255, 0.55);
+    transform: scale(1.04);
+    box-shadow: 0 5px 0 var(--shadow), 0 0 0 5px rgba(255, 255, 255, 0.5);
   }
 }
 
@@ -1864,25 +1910,30 @@ body:not(.tray-side) .pcard small {
 }
 
 .toast.show {
-  animation: toast var(--dur, 1.5s) var(--ease-pop) both;
+  animation: toast var(--dur, 1.5s) linear both;
 }
 
 @keyframes toast {
   0% {
-    transform: scale(0.5) rotate(-6deg);
+    transform: translateY(12px) scale(0.86) rotate(-2deg);
     opacity: 0;
+    filter: blur(6px);
+    animation-timing-function: var(--spring);
   }
-  15% {
-    transform: scale(1.05) rotate(-2deg);
+  18% {
+    transform: rotate(-2deg);
     opacity: 1;
+    filter: blur(0);
   }
-  82% {
-    transform: scale(1) rotate(-2deg);
+  84% {
+    transform: rotate(-2deg);
     opacity: 1;
+    animation-timing-function: var(--ease-in);
   }
   100% {
-    transform: scale(0.9) translateY(-14px) rotate(-2deg);
+    transform: translateY(-12px) scale(0.97) rotate(-2deg);
     opacity: 0;
+    filter: blur(3px);
   }
 }
 
@@ -1945,15 +1996,15 @@ body:not(.tray-side) .pcard small {
 }
 
 .overlay .card {
-  animation: card-in 0.5s var(--ease-pop) both;
+  animation: card-in 0.55s var(--spring) both;
 }
 
 .overlay.closing {
-  animation: fade-out 0.21s ease-in both;
+  animation: fade-out 0.2s var(--ease-in) both;
 }
 
 .overlay.closing .card {
-  animation: card-out 0.21s ease-in both;
+  animation: card-out 0.2s var(--ease-in) both;
 }
 
 .overlay h2 {
@@ -2020,7 +2071,7 @@ body:not(.tray-side) .pcard small {
 
 @keyframes trophy {
   from {
-    transform: translateY(-50px) scale(0.3) rotate(-30deg);
+    transform: translateY(-30px) scale(0.55) rotate(-14deg);
     opacity: 0;
   }
   to {

@@ -504,8 +504,8 @@ export class Board {
       const x = e.bucket * bw;
       if (lid.kind === 'glass') {
         bk.lid = null;
-        this.shatter(x, bw);
-        this.shake = Math.max(this.shake, 0.4);
+        this.shatter(x, bw, e.ball.x);
+        this.shake = Math.max(this.shake, 0.14);
         this.sound('glass');
       } else if (lid.kind === 'snow') {
         lid.wob = 1;
@@ -537,14 +537,40 @@ export class Board {
     }
   }
 
-  shatter(x, bw) {
+  shatter(x, bw, ix) {
     const rnd = (a, b) => a + this.rng() * (b - a);
-    for (let i = 0; i < 22; i++) {
+    const x0 = x + 6;
+    const x1 = x + bw - 6;
+    const y0 = LID_Y - 3;
+    const y1 = LID_Y + 3;
+    const hx = ix == null ? (x0 + x1) / 2 : clamp(ix, x0, x1);
+    const cuts = [x0];
+    while (cuts[cuts.length - 1] < x1 - 10) cuts.push(Math.min(x1, cuts[cuts.length - 1] + rnd(6, 14)));
+    if (cuts[cuts.length - 1] < x1) cuts.push(x1);
+    const sl = cuts.map((_, i) => (i === 0 || i === cuts.length - 1 ? 0 : rnd(-4, 4)));
+    const tint = this.theme.glass;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const q = [[cuts[i] + sl[i], y0], [cuts[i + 1] + sl[i + 1], y0], [cuts[i + 1] - sl[i + 1], y1], [cuts[i] - sl[i], y1]];
+      const polys = this.rng() < 0.5 ? [q] : [[q[0], q[1], q[2]], [q[0], q[2], q[3]]];
+      for (const poly of polys) {
+        const mx = poly.reduce((a, p) => a + p[0], 0) / poly.length;
+        const my = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+        const d = (mx - hx) / bw;
+        const near = 1 - Math.min(1, Math.abs(d) * 1.7);
+        this.parts.push({
+          x: mx, y: my, vx: d * rnd(260, 420) + rnd(-25, 25), vy: -rnd(90, 200) * (0.45 + near), g: 1500, drag: 0.5,
+          life: rnd(0.5, 0.8), t: 0, size: 1, color: tint, shape: 'glass', rot: 0, vr: rnd(-10, 10) * (0.35 + near),
+          pts: poly.map(p => [p[0] - mx, p[1] - my]),
+        });
+      }
+    }
+    for (let i = 0; i < 7; i++) {
       this.parts.push({
-        x: x + rnd(6, bw - 6), y: LID_Y + rnd(-3, 3), vx: rnd(-160, 160), vy: rnd(-320, -60), g: 1100, drag: 0.8,
-        life: rnd(0.6, 1), t: 0, size: rnd(4, 9), color: i % 3 ? 'rgba(210,240,255,0.95)' : '#FFFFFF', shape: 'shard', rot: rnd(0, 6), vr: rnd(-16, 16),
+        x: hx + rnd(-8, 8), y: LID_Y + rnd(-2, 2), vx: rnd(-150, 150), vy: rnd(-260, -90), g: 1300, drag: 1.2,
+        life: rnd(0.25, 0.45), t: 0, size: rnd(1, 1.8), color: '#FFFFFF', shape: 'dot', rot: 0, vr: 0,
       });
     }
+    this.parts.push({ x: hx, y: LID_Y, vx: 0, vy: 0, g: 0, drag: 0, life: 0.16, t: 0, size: 13, color: '#FFFFFF', shape: 'crack', rot: this.rng() * 6, vr: 0 });
   }
 
   landFx(cx, top, color, bw) {
@@ -712,7 +738,7 @@ export class Board {
     for (const q of this.grid.wedges) ins.push(this.tween(0.4, k => (q.s = k), ease.outBack, 0.1 + (q.y / H) * 0.3));
     this.buckets.forEach((b, i) => {
       ins.push(this.tween(0.42, k => (b.rise = k), ease.outBack, 0.2 + i * 0.05));
-      ins.push(this.tween(0.3, k => (b.glassA = k), ease.outCubic, 0.55 + i * 0.05));
+      ins.push(this.tween(0.42, k => (b.glassA = k), ease.outCubic, 0.55 + i * 0.07));
     });
     await Promise.all(ins);
     await this.wait(0.45);
@@ -762,7 +788,7 @@ export class Board {
         b.lid = { kind: 'glass' };
         b.glassA = 0;
         reglass = true;
-        jobs.push(this.tween(0.32, k => (b.glassA = k), ease.outCubic, 0.2 + i * 0.06));
+        jobs.push(this.tween(0.42, k => (b.glassA = k), ease.outCubic, 0.18 + i * 0.07));
       }
       const l0 = b.lab;
       jobs.push(
@@ -1092,7 +1118,7 @@ export class Board {
     const bk = this.buckets[target];
     if (bk.lid) {
       if (bk.lid.kind === 'glass') {
-        this.shatter(target * bw, bw);
+        this.shatter(target * bw, bw, b.x);
         this.sound('glass');
       }
       bk.lid = null;
@@ -1242,7 +1268,7 @@ export class Board {
       m.landed = true;
       if (bk.lid) {
         if (bk.lid.kind === 'glass') {
-          this.shatter(idx * (W / n), W / n);
+          this.shatter(idx * (W / n), W / n, m.x);
           this.sound('glass');
         }
         bk.lid = null;
@@ -3905,7 +3931,7 @@ export class Board {
 
   drawParts(g, front) {
     for (const p of this.parts) {
-      const isFront = p.shape === 'rect' || p.shape === 'star' || p.shape === 'flake' || p.shape === 'spark' || p.shape === 'flashstar' || p.shape === 'shard' || p.shape === 'cork' || p.shape === 'oring';
+      const isFront = p.shape === 'rect' || p.shape === 'star' || p.shape === 'flake' || p.shape === 'spark' || p.shape === 'flashstar' || p.shape === 'shard' || p.shape === 'glass' || p.shape === 'crack' || p.shape === 'cork' || p.shape === 'oring';
       if (isFront !== front) continue;
       const k = p.t / p.life;
       g.globalAlpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
@@ -3930,6 +3956,38 @@ export class Board {
           g.rotate(p.rot);
           g.scale(1, Math.cos(p.rot * 1.7));
           g.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
+          g.restore();
+          break;
+        case 'glass':
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(p.rot);
+          g.scale(0.55 + 0.45 * Math.abs(Math.cos(p.rot * 0.8)), 1);
+          g.beginPath();
+          p.pts.forEach(([a, b], j) => (j ? g.lineTo(a, b) : g.moveTo(a, b)));
+          g.closePath();
+          g.fill();
+          g.strokeStyle = 'rgba(255,255,255,0.85)';
+          g.lineWidth = 1;
+          g.stroke();
+          g.restore();
+          break;
+        case 'crack':
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(p.rot);
+          g.globalAlpha = 1 - k;
+          g.strokeStyle = '#FFFFFF';
+          g.lineWidth = 1.4;
+          g.lineCap = 'round';
+          g.beginPath();
+          for (let j = 0; j < 6; j++) {
+            const a = (j / 6) * TAU + Math.sin(j * 7.3) * 0.3;
+            const L = p.size * (0.55 + 0.45 * Math.abs(Math.sin(j * 3.1))) * (0.6 + 0.4 * k);
+            g.moveTo(Math.cos(a) * 2, Math.sin(a) * 2);
+            g.lineTo(Math.cos(a) * L, Math.sin(a) * L * 0.45);
+          }
+          g.stroke();
           g.restore();
           break;
         case 'shard':
