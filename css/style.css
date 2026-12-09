@@ -333,7 +333,11 @@ body[data-screen='game'] .setup {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: filter 0.3s;
+  transition: filter 0.3s, transform 0.42s cubic-bezier(0.6, -0.25, 0.3, 1.3);
+}
+
+#board.flipped {
+  transform: rotate(180deg);
 }
 
 #board.dim {

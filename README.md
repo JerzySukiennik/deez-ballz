@@ -66,6 +66,12 @@ The editor searches GIPHY through a small Cloudflare Worker in `worker/`, so the
 | Steer | all | Time stops mid-board, the camera zooms in, pull back and fling the ball. |
 | Tesla | all | The ball zaps nearby pegs with lightning. |
 | AI | all | Shows a predicted score for every zone. Sometimes it hallucinates. |
+| Black Hole | all | Eats the pegs around it, then pulls the ball in and slingshots it back up. |
+| Rocket | all | The ball is a rocket: tap (or Enter) to fire the engine where the nose points. |
+| Laser Eyes | all | The first three hits fire lasers that slice the whole peg row. |
+| Pinball | all | Three bumpers pop up for the drop. Every bump pays +3. |
+| Portal | all | Fall into the blue portal and come out above the best bucket. |
+| Upside Down | all | Halfway down the board flips over and the ball falls back up. |
 | Unboxing | Jingle | Gift ball. In the bucket it unwraps a multiplier, stars or socks. |
 | Secret Santa | Jingle | +10 to a team you pick, +25 to you. |
 | Santa's Sack | Jingle | Two random power-ups at once. |
@@ -80,7 +86,7 @@ The editor searches GIPHY through a small Cloudflare Worker in `worker/`, so the
 | Called It | Ballz Drop | Call a bucket. Land in it for ×2. |
 | **Mr. Bruno** | legendary | The ball becomes a MacBook, smashes straight down and pays ×2. Once per game: the last-place team gets it in the final round (Jingle: 3% from Unboxing). |
 
-Hover a power-up card on desktop to see what it does.
+Hover a power-up card on desktop to see what it does. Cards are drawn by weight: the flashy ones come up about twice as often as the quiet ones (Landlord, Bouncer, Chimney and friends), and a card offered in the last few turns is very unlikely to show up again right away.
 
 ## Controls
 

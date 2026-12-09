@@ -1,4 +1,4 @@
-// Deez Ballz: power-up cards (names, rules, icons) and the per-mode pools.
+// Deez Ballz: power-up cards (names, rules, icons, weights) and the per-mode draw.
 
 const I = {
   chonk: '<circle cx="13.5" cy="13.5" r="7.5"/><circle cx="5" cy="5" r="2.4"/><path d="M7 7l1.6 1.6"/>',
@@ -16,6 +16,12 @@ const I = {
   steer: '<path d="M12 21v-7.5M12 13.5 6.5 4M12 13.5 17.5 4"/><path d="M6.5 4c1.8 4 3.6 5.5 5.5 5.5S15.7 8 17.5 4"/>',
   tesla: '<path d="M13.5 2.5 5 14h6.5L10 21.5 19 10h-6.5z"/>',
   ai: '<rect x="4.5" y="8" width="15" height="11.5" rx="3.5"/><path d="M12 4.5V8"/><circle cx="12" cy="3.5" r="1.2"/><path d="M9 13.2v.6M15 13.2v.6M9.5 16.5h5"/>',
+  blackhole: '<circle cx="12" cy="12" r="2.6"/><path d="M12 7.5C15 4 19.5 5 20.5 8.5M16.5 12c3.5 3 2.5 7.5-1 8.5M12 16.5C9 20 4.5 19 3.5 15.5M7.5 12C4 9 5 4.5 8.5 3.5"/>',
+  rocket: '<path d="M12 2.5c3 2.2 4.5 5.5 4.5 9.5v3.5h-9V12c0-4 1.5-7.3 4.5-9.5z"/><circle cx="12" cy="9.5" r="1.6"/><path d="M7.5 12.5 4.5 16v3l3-1.5M16.5 12.5l3 3.5v3l-3-1.5M10 19l2 2.5 2-2.5"/>',
+  laser: '<path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.4"/><path d="M6 3.5l1.6 2M18 3.5l-1.6 2M12 2.5v2"/>',
+  pinball: '<circle cx="8.5" cy="9" r="4.5"/><circle cx="8.5" cy="9" r="1.4"/><circle cx="17" cy="15.5" r="3.5"/><circle cx="6" cy="19" r="1.8"/><path d="M15 4.5l1.5-1.5M18 7.5h2"/>',
+  portal: '<ellipse cx="6.5" cy="12" rx="3" ry="7.5"/><ellipse cx="17.5" cy="12" rx="3" ry="7.5"/><path d="M9.5 12h5M12.5 9.5 15 12l-2.5 2.5"/>',
+  upside: '<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5M16 4v16M12.5 16.5 16 20l3.5-3.5"/>',
   unboxing: '<rect x="4" y="9.5" width="16" height="11" rx="2"/><path d="M3 9.5h18M12 9.5v11"/><path d="M12 9.5C9 9.5 7 8.5 7 6.6s3-2.2 5 2.9c2-5.1 5-4.8 5-2.9s-2 2.9-5 2.9"/>',
   santa: '<path d="M4.5 17.5C5.5 10 9 5 14.5 5c3 0 5 2.6 5 6.5"/><rect x="3" y="16.5" width="16" height="4.5" rx="2.2"/><circle cx="19.5" cy="13.5" r="2"/>',
   sack: '<path d="M8.5 6.5C5.5 9.5 3.5 13 3.5 16a5 5 0 0 0 5 5h7a5 5 0 0 0 5-5c0-3-2-6.5-5-9.5"/><path d="M8.5 6.5h7M9 3l3 3.5L15 3"/>',
@@ -32,39 +38,45 @@ const I = {
 };
 
 export const POWERUPS = {
-  chonk: { name: 'Chonk', icon: I.chonk, kind: 'drop', desc: 'Your ball gets huge, eats the pegs, then hops into a random bucket.' },
-  twinsies: { name: 'Twinsies', icon: I.twinsies, kind: 'drop', desc: 'Drop two balls from two zones.' },
-  bonk: { name: 'Bonk', icon: I.bonk, kind: 'drop', desc: 'Every hit makes your ball bouncier.' },
-  clingy: { name: 'Clingy', icon: I.clingy, kind: 'drop', needs: 'bucket', desc: 'Pick a bucket. It pulls your ball the whole way down.' },
-  bet: { name: 'Bet', icon: I.bet, kind: 'drop', desc: 'Land a top-half bucket for ×1.8. The bottom half pays zero.' },
-  thanks: { name: 'Thanks Bro', icon: I.thanks, kind: 'attack', needs: 'team', desc: 'Pick a team. Their next drop goes to you.' },
-  bubble: { name: 'Bubble Wrap', icon: I.bubble, kind: 'instant', desc: 'Blocks the next attack on your team.' },
-  smol: { name: 'Smol', icon: I.smol, kind: 'attack', needs: 'team', desc: 'Pick a team. Their next ball is tiny and worth half.' },
-  sharing: { name: "Sharing's Caring", icon: I.sharing, kind: 'attack', desc: 'The leader gives away 20%, split between everyone else.' },
-  landlord: { name: 'Landlord', icon: I.landlord, kind: 'instant', needs: 'bucket', desc: 'Flag a bucket. Other teams landing there pay you rent this round.' },
-  bouncer: { name: 'Bouncer', icon: I.bouncer, kind: 'instant', needs: 'bucket', desc: 'Guard a bucket. Other teams bounce off it this round.' },
-  copy: { name: 'Copy Homework', icon: I.copy, kind: 'replace', needs: 'team', desc: "Skip your drop and copy a team's last drop." },
-  steer: { name: 'Steer', icon: I.steer, kind: 'drop', desc: 'Time stops mid-board. Pull back and fling your ball.' },
-  tesla: { name: 'Tesla', icon: I.tesla, kind: 'drop', desc: 'Your ball zaps nearby pegs with lightning.' },
-  ai: { name: 'AI', icon: I.ai, kind: 'drop', desc: 'Shows a prediction for every zone. Might hallucinate.' },
-  unboxing: { name: 'Unboxing', icon: I.unboxing, kind: 'drop', mode: 'xmas', desc: 'Gift ball. In the bucket it unwraps a multiplier, stars or socks.' },
-  santa: { name: 'Secret Santa', icon: I.santa, kind: 'instant', mode: 'xmas', needs: 'team', desc: '+10 to a team you pick, +25 to you.' },
-  sack: { name: "Santa's Sack", icon: I.sack, kind: 'drop', mode: 'xmas', desc: 'Two random power-ups at once.' },
-  snowball: { name: 'Snowball', icon: I.snowball, kind: 'drop', mode: 'xmas', desc: 'Grows with every hit. Bigger ball, bigger points.' },
-  chimney: { name: 'Chimney', icon: I.chimney, kind: 'drop', mode: 'xmas', desc: 'Your ball skips the top half of the board.' },
-  snowed: { name: 'Snowed In', icon: I.snowed, kind: 'attack', mode: 'xmas', needs: 'team', desc: 'Pick a team. Snow covers the two best buckets on their next drop.' },
-  mistletoe: { name: 'Mistletoe', icon: I.mistletoe, kind: 'drop', mode: 'xmas', needs: 'team', desc: 'Pick a team. You both get your points +10.' },
-  silent: { name: 'Silent Night', icon: I.silent, kind: 'instant', mode: 'xmas', desc: 'No one else can use power-ups until your next turn.' },
-  fireworks: { name: 'Fireworks', icon: I.fireworks, kind: 'drop', mode: 'newyear', desc: 'Blow the glass off every bucket.' },
-  disco: { name: 'Disco Ball', icon: I.disco, kind: 'drop', mode: 'newyear', desc: 'Three random buckets pay ×2.' },
-  popoff: { name: 'Pop Off', icon: I.popoff, kind: 'drop', mode: 'newyear', desc: 'After landing, the ball pops out and drops again. Both count.' },
-  calledit: { name: 'Called It', icon: I.calledit, kind: 'drop', mode: 'newyear', needs: 'bucket', desc: 'Call a bucket. Land in it for ×2.' },
+  chonk: { name: 'Chonk', icon: I.chonk, kind: 'drop', weight: 3, desc: 'Your ball gets huge, eats the pegs, then hops into a random bucket.' },
+  twinsies: { name: 'Twinsies', icon: I.twinsies, kind: 'drop', weight: 2, desc: 'Drop two balls from two zones.' },
+  bonk: { name: 'Bonk', icon: I.bonk, kind: 'drop', weight: 2, desc: 'Every hit makes your ball bouncier.' },
+  clingy: { name: 'Clingy', icon: I.clingy, kind: 'drop', weight: 2, needs: 'bucket', desc: 'Pick a bucket. It pulls your ball the whole way down.' },
+  bet: { name: 'Bet', icon: I.bet, kind: 'drop', weight: 2, desc: 'Land a top-half bucket for ×1.8. The bottom half pays zero.' },
+  thanks: { name: 'Thanks Bro', icon: I.thanks, kind: 'attack', weight: 2, needs: 'team', desc: 'Pick a team. Their next drop goes to you.' },
+  bubble: { name: 'Bubble Wrap', icon: I.bubble, kind: 'instant', weight: 1, desc: 'Blocks the next attack on your team.' },
+  smol: { name: 'Smol', icon: I.smol, kind: 'attack', weight: 2, needs: 'team', desc: 'Pick a team. Their next ball is tiny and worth half.' },
+  sharing: { name: "Sharing's Caring", icon: I.sharing, kind: 'attack', weight: 1, desc: 'The leader gives away 20%, split between everyone else.' },
+  landlord: { name: 'Landlord', icon: I.landlord, kind: 'instant', weight: 1, needs: 'bucket', desc: 'Flag a bucket. Other teams landing there pay you rent this round.' },
+  bouncer: { name: 'Bouncer', icon: I.bouncer, kind: 'instant', weight: 1, needs: 'bucket', desc: 'Guard a bucket. Other teams bounce off it this round.' },
+  copy: { name: 'Copy Homework', icon: I.copy, kind: 'replace', weight: 1, needs: 'team', desc: "Skip your drop and copy a team's last drop." },
+  steer: { name: 'Steer', icon: I.steer, kind: 'drop', weight: 3, desc: 'Time stops mid-board. Pull back and fling your ball.' },
+  tesla: { name: 'Tesla', icon: I.tesla, kind: 'drop', weight: 3, desc: 'Your ball zaps nearby pegs with lightning.' },
+  ai: { name: 'AI', icon: I.ai, kind: 'drop', weight: 2, desc: 'Shows a prediction for every zone. Might hallucinate.' },
+  blackhole: { name: 'Black Hole', icon: I.blackhole, kind: 'drop', weight: 3, desc: 'Eats the pegs around it. Get too close and it slingshots your ball.' },
+  rocket: { name: 'Rocket', icon: I.rocket, kind: 'drop', weight: 3, desc: 'Your ball is a rocket. Tap to fire when the nose points your way.' },
+  laser: { name: 'Laser Eyes', icon: I.laser, kind: 'drop', weight: 3, desc: 'Your first three hits fire lasers that slice the whole row.' },
+  pinball: { name: 'Pinball', icon: I.pinball, kind: 'drop', weight: 3, desc: 'Three bumpers pop up for your drop. Every bump pays +3.' },
+  portal: { name: 'Portal', icon: I.portal, kind: 'drop', weight: 3, desc: 'Fall into the blue portal and you come out above the best bucket.' },
+  upside: { name: 'Upside Down', icon: I.upside, kind: 'drop', weight: 3, desc: 'Halfway down the board flips over and your ball falls back up.' },
+  unboxing: { name: 'Unboxing', icon: I.unboxing, kind: 'drop', mode: 'xmas', weight: 3, desc: 'Gift ball. In the bucket it unwraps a multiplier, stars or socks.' },
+  santa: { name: 'Secret Santa', icon: I.santa, kind: 'instant', mode: 'xmas', weight: 2, needs: 'team', desc: '+10 to a team you pick, +25 to you.' },
+  sack: { name: "Santa's Sack", icon: I.sack, kind: 'drop', mode: 'xmas', weight: 3, desc: 'Two random power-ups at once.' },
+  snowball: { name: 'Snowball', icon: I.snowball, kind: 'drop', mode: 'xmas', weight: 3, desc: 'Grows with every hit. Bigger ball, bigger points.' },
+  chimney: { name: 'Chimney', icon: I.chimney, kind: 'drop', mode: 'xmas', weight: 1, desc: 'Your ball skips the top half of the board.' },
+  snowed: { name: 'Snowed In', icon: I.snowed, kind: 'attack', mode: 'xmas', weight: 2, needs: 'team', desc: 'Pick a team. Snow covers the two best buckets on their next drop.' },
+  mistletoe: { name: 'Mistletoe', icon: I.mistletoe, kind: 'drop', mode: 'xmas', weight: 2, needs: 'team', desc: 'Pick a team. You both get your points +10.' },
+  silent: { name: 'Silent Night', icon: I.silent, kind: 'instant', mode: 'xmas', weight: 1, desc: 'No one else can use power-ups until your next turn.' },
+  fireworks: { name: 'Fireworks', icon: I.fireworks, kind: 'drop', mode: 'newyear', weight: 3, desc: 'Blow the glass off every bucket.' },
+  disco: { name: 'Disco Ball', icon: I.disco, kind: 'drop', mode: 'newyear', weight: 3, desc: 'Three random buckets pay ×2.' },
+  popoff: { name: 'Pop Off', icon: I.popoff, kind: 'drop', mode: 'newyear', weight: 3, desc: 'After landing, the ball pops out and drops again. Both count.' },
+  calledit: { name: 'Called It', icon: I.calledit, kind: 'drop', mode: 'newyear', weight: 2, needs: 'bucket', desc: 'Call a bucket. Land in it for ×2.' },
   bruno: { name: 'Mr. Bruno', icon: I.bruno, kind: 'drop', legendary: true, desc: 'Your ball becomes a MacBook. It smashes straight down and pays ×2.' },
 };
 
 for (const [id, p] of Object.entries(POWERUPS)) p.id = id;
 
-export const SACK_POOL = ['bonk', 'twinsies', 'tesla', 'snowball', 'chimney', 'popoff', 'clingy', 'steer'];
+export const SACK_POOL = ['bonk', 'twinsies', 'tesla', 'snowball', 'chimney', 'popoff', 'clingy', 'steer', 'laser', 'pinball'];
 
 export function iconSvg(id) {
   const p = POWERUPS[id];
@@ -106,14 +118,25 @@ export function available(id, ctx) {
   return true;
 }
 
+export function weightOf(id, recent = []) {
+  const base = POWERUPS[id].weight ?? 2;
+  const at = recent.lastIndexOf(id);
+  if (at < 0) return base;
+  const ago = recent.length - 1 - at;
+  return base * (ago < 4 ? 0.06 : ago < 9 ? 0.3 : 0.7);
+}
+
 export function drawOffer(count, ctx, rng) {
   const off = ctx.off || [];
-  const pool = poolFor(ctx.mode).filter(id => !off.includes(id) && available(id, ctx));
+  const bag = poolFor(ctx.mode)
+    .filter(id => !off.includes(id) && available(id, ctx))
+    .map(id => ({ id, w: weightOf(id, ctx.recent) }));
   const out = [];
-  const bag = pool.slice();
   while (out.length < count && bag.length) {
-    const i = Math.floor(rng() * bag.length);
-    out.push(bag.splice(i, 1)[0]);
+    let r = rng() * bag.reduce((s, x) => s + x.w, 0);
+    let i = 0;
+    while (i < bag.length - 1 && (r -= bag[i].w) > 0) i++;
+    out.push(bag.splice(i, 1)[0].id);
   }
   return out;
 }

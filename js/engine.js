@@ -122,7 +122,7 @@ export class Ball {
   }
 }
 
-function collide(b, cx, cy, rr, e) {
+export function collide(b, cx, cy, rr, e) {
   let dx = b.x - cx;
   let dy = b.y - cy;
   const d2 = dx * dx + dy * dy;

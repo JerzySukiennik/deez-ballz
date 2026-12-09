@@ -221,6 +221,45 @@ export class Sfx {
       case 'grow':
         this.play('grow', { vol: 0.85 });
         break;
+      case 'hole':
+        this.play('grow', { vol: 0.9, rate: 0.55 });
+        this.play('freeze', { vol: 0.45, rate: 0.6 });
+        break;
+      case 'slurp':
+        this.play('pop', { vol: 0.35, rate: jitter(0.12) * 1.55, gap: 0.035 });
+        break;
+      case 'slingshot':
+        this.play('fling', { vol: 1, rate: 1.15 });
+        this.play('whoosh', { vol: 0.6, rate: 0.85 });
+        break;
+      case 'launch':
+        this.play('rocket', { vol: 0.95, rate: 0.75 });
+        this.play('whoosh', { vol: 0.5, rate: 0.8 });
+        break;
+      case 'laser':
+        this.play('zap', { vol: 0.8, rate: jitter(0.1) * 1.7, gap: 0.04 });
+        break;
+      case 'pinball':
+        this.play('reveal', { vol: 0.5, rate: 1.3 });
+        break;
+      case 'bump':
+        this.play('pop', { vol: 0.8, rate: Math.min(2, 1 + (o.n || 0) * 0.06), gap: 0.03 });
+        this.play('solid', { vol: 0.25, rate: 1.4, gap: 0.03 });
+        break;
+      case 'portal':
+        this.play('freeze', { vol: 0.6, rate: 1.25 });
+        break;
+      case 'portal-in':
+        this.play('whoosh', { vol: 0.7, rate: 1.5 });
+        break;
+      case 'portal-out':
+        this.play('pop', { vol: 0.8, rate: 0.8 });
+        this.play('zap', { vol: 0.4, rate: 0.7 });
+        break;
+      case 'flip':
+        this.play('whoosh', { vol: 0.8, rate: 0.7 });
+        this.play('freeze', { vol: 0.4, rate: 1.5 });
+        break;
     }
   }
 }

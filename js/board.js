@@ -1,7 +1,7 @@
 // Deez Ballz: the board (canvas renderer, animations, aiming, drops, power-up effects and attract mode).
-import { W, H, FR, ZONE_H, BUCKET_H, LID_Y, BALL_R, PHYS, PEG_POINTS, roundSpec, buildGrid, rollTypes, rollBuckets, bucketAt, lidBlocks, Ball, stepBall, predict } from './engine.js';
+import { W, H, FR, ZONE_H, BUCKET_H, LID_Y, BALL_R, PHYS, PEG_POINTS, roundSpec, buildGrid, rollTypes, rollBuckets, bucketAt, lidBlocks, Ball, stepBall, predict, collide } from './engine.js';
 import { THEMES, TEAM_COLORS, FONT, LIP, rr, circle, text, fitText, sparkle, drawSkin } from './themes.js';
-import { ease, clamp, lerp, mulberry32 } from './util.js';
+import { ease, clamp, lerp, mulberry32, rgba } from './util.js';
 
 const PAD = 14;
 const VX = -FR - PAD;
@@ -11,6 +11,11 @@ const VH = H + 2 * (FR + PAD) + 10;
 const PEG_SPRITE = 30;
 const TAU = Math.PI * 2;
 const STEER_IMP = 470;
+const ROCKET_V = 700;
+const HOLE_G = 1.1e7;
+const PORTAL_IN = '#3FA9FF';
+const PORTAL_OUT = '#FF9F1C';
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const VIEW = { VW, VH };
 
@@ -46,6 +51,14 @@ export class Board {
     this.sling = null;
     this.frozen = false;
     this.chimneys = [];
+    this.holes = [];
+    this.sucking = [];
+    this.beams = [];
+    this.bumpers = [];
+    this.portals = null;
+    this.flip = null;
+    this.rocketArm = null;
+    this.prePts = 0;
     this.mac = null;
     this.disco = null;
     this.preds = null;
@@ -207,6 +220,8 @@ export class Board {
       this.attract || this.balls.length > 0 || this.tweens.length > 0 || this.parts.length > 0 || this.bolts.length > 0 ||
       this.floaters.length > 0 || this.pops.length > 0 || this.rockets.length > 0 || this.zones.on || this.pick || this.tap ||
       this.sling || this.mac || this.chimneys.length || this.counter.bump > 0.01 || this.shake > 0.01 || this.wobbly ||
+      this.holes.length > 0 || this.sucking.length > 0 || this.beams.length > 0 || this.bumpers.length > 0 ||
+      !!this.portals || !!this.flip || !!this.rocketArm ||
       this.buckets.some(b => b.flash > 0 || b.bump > 0.01)
     );
   }
@@ -236,6 +251,14 @@ export class Board {
     this.sling = null;
     this.frozen = false;
     this.chimneys = [];
+    this.holes = [];
+    this.sucking = [];
+    this.beams = [];
+    this.bumpers = [];
+    this.portals = null;
+    this.flip = null;
+    this.rocketArm = null;
+    this.prePts = 0;
     this.mac = null;
     this.disco = null;
     this.preds = null;
@@ -256,6 +279,7 @@ export class Board {
       }
     }
     this.canvas.style.cursor = '';
+    this.canvas.classList.remove('flipped');
     this.wake();
   }
 
@@ -298,8 +322,14 @@ export class Board {
         if (b.script) continue;
         b.acc += dt;
         while (b.acc >= PHYS.dt && !b.done) {
+          const n0 = ev.length;
+          this.preStep(b);
           stepBall(b, world, ev);
           b.acc -= PHYS.dt;
+          if (this.postStep(b, ev, n0)) {
+            b.acc = 0;
+            break;
+          }
           if (b.steer && !b.steered && b.inBucket < 0 && b.y > this.midY) {
             b.steered = true;
             b.acc = 0;
@@ -314,6 +344,7 @@ export class Board {
           }
         }
         if (b.tesla && b.inBucket < 0 && !b.done) this.teslaZap(b, dt);
+        if (b.upside && !b.flipped && b.inBucket < 0 && !b.done && !b.script && b.y > this.grid.y0 + (this.grid.y1 - this.grid.y0) * 0.5) this.startFlip(b);
       }
       for (const e of ev) this.handle(e);
       this.balls = this.balls.filter(b => !b.done);
@@ -321,6 +352,12 @@ export class Board {
 
     if (this.mac) this.updateMac(dt);
     if (this.rockets.length) this.updateRockets(dt);
+    if (this.holes.length || this.sucking.length) this.updateHoles(dt);
+    if (this.beams.length) this.updateBeams(dt);
+    for (const bp of this.bumpers) bp.flash = Math.max(0, bp.flash - dt * 4);
+    if (this.portals) this.portals.spin += dt;
+    if (this.rocketArm) this.updateRocketArm(dt);
+    for (const b of this.balls) if (b.skin === 'rocket') this.updateRocketBall(b, dt);
 
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i];
@@ -426,6 +463,7 @@ export class Board {
         return;
       }
       this.breakPeg(p, e.ball);
+      if (e.ball && e.ball.laser && e.ball.lasers < 3 && !e.ball.attract) this.fireLaser(e.ball, p);
     } else if (e.kind === 'wedge') {
       e.wedge.wob = Math.min(1, e.imp / 300);
       this.sound('bumper', { imp: e.imp });
@@ -580,6 +618,7 @@ export class Board {
     const d = this.drops;
     if (!d || d.finished) return;
     d.finished = true;
+    this.endEffects();
     this.counter.final = true;
     this.wait(0.35).then(() => {
       if (this.drops !== d) return;
@@ -683,6 +722,8 @@ export class Board {
       jobs.push(
         this.tween(0.14, k => (p.s = s0 * (1 - k)), ease.inQuad, delay).then(() => {
           p.type = nt;
+          p.ox = p.oy = 0;
+          p.suck = null;
           p.alive = true;
           return this.tween(0.32, k => (p.s = k), ease.outBack);
         }),
@@ -886,10 +927,12 @@ export class Board {
 
   drop(team, zones, mods = {}) {
     const zw = W / this.zones.count;
-    const c = (this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false, badge: '', badgeA: 0 });
-    this.tween(0.3, k => (c.a = k), ease.outCubic);
+    const pre = this.prePts;
+    this.prePts = 0;
+    const c = (this.counter = { a: pre ? 1 : 0, value: pre, shown: pre, bump: 0, final: false, badge: '', badgeA: 0 });
+    if (!pre) this.tween(0.3, k => (c.a = k), ease.outCubic);
     return new Promise(resolve => {
-      const d = (this.drops = { balls: [], results: [], pending: 0, resolve, extraPegs: 0, finished: false, mods });
+      const d = (this.drops = { balls: [], results: [], pending: 0, resolve, extraPegs: pre, finished: false, mods });
       if (mods.bruno) {
         d.pending = 1;
         this.startBruno(team, (zones[0] + 0.5) * zw, d);
@@ -908,6 +951,15 @@ export class Board {
         b.steer = !!mods.steer && k === 0;
         b.chonk = !!mods.chonk;
         b.popoff = !!mods.popoff;
+        b.laser = !!mods.laser;
+        b.lasers = 0;
+        b.upside = !!mods.upside;
+        if (b.laser) b.skin = 'laser';
+        if (mods.rocket && k === 0) {
+          b.skin = 'rocket';
+          b.rot = Math.PI / 2;
+          this.rocketArm = { ball: b, t: 0, ang: Math.PI / 2, hint: 0 };
+        }
         b.team = team;
         d.balls.push(b);
         d.pending++;
@@ -1196,6 +1248,704 @@ export class Board {
     this.finishDrop();
   }
 
+  preStep(b) {
+    const dt = PHYS.dt;
+    if (b.thrust > 0) {
+      b.thrust -= dt;
+      b.vx = b.dir[0] * ROCKET_V;
+      b.vy = b.dir[1] * ROCKET_V - PHYS.g * dt;
+    } else if (this.rocketArm && this.rocketArm.ball === b && b.inBucket < 0) {
+      b.vy -= PHYS.g * 0.62 * dt;
+      if (b.vy > 190) b.vy = 190;
+    }
+    const f = this.flip;
+    if (f && b.upside && b.inBucket < 0) b.vy -= 1.7 * PHYS.g * f.k * dt;
+    for (const h of this.holes) {
+      if (h.pull <= 0 || b.inBucket >= 0 || b.thrust > 0) continue;
+      const dx = h.x - b.x;
+      const dy = h.y - b.y;
+      const d2 = dx * dx + dy * dy;
+      const d = Math.sqrt(d2) || 1;
+      if (d < 230) b.holeT = (b.holeT || 0) + dt;
+      if (d < h.r + b.r + 4 || b.holeT > 1.5) {
+        this.slingshot(b, h);
+        continue;
+      }
+      const a = (HOLE_G * h.pull) / (d2 + 1800);
+      b.vx += (dx / d) * a * dt;
+      b.vy += (dy / d) * a * dt;
+    }
+  }
+
+  postStep(b, ev, n0) {
+    if (b.inBucket >= 0) {
+      b.thrust = 0;
+      return false;
+    }
+    for (const bp of this.bumpers) {
+      if (bp.r < 4) continue;
+      if (collide(b, bp.x, bp.y, b.r + bp.r, 1) > 0) {
+        const sp = Math.hypot(b.vx, b.vy) || 1;
+        const want = Math.max(sp * 1.08, 600);
+        b.vx *= want / sp;
+        b.vy *= want / sp;
+        this.bump(b, bp);
+      }
+    }
+    if (b.thrust > 0) {
+      for (let i = n0; i < ev.length; i++) {
+        const e = ev[i];
+        if (e.ball !== b || !(e.kind === 'wedge' || (e.kind === 'peg' && e.peg.type === 'solid'))) continue;
+        const sp = Math.hypot(b.vx, b.vy) || 1;
+        b.dir = [b.vx / sp, b.vy / sp];
+        this.burst(b.x, b.y, 6, ['#FFFFFF', '#FFD34D'], 'spark', 100, 240, 0.3);
+      }
+      if ((b.x <= b.r + 0.5 && b.dir[0] < 0) || (b.x >= W - b.r - 0.5 && b.dir[0] > 0)) {
+        b.dir = [-b.dir[0], b.dir[1]];
+        this.burst(b.x, b.y, 8, ['#FFFFFF', '#FFD34D'], 'spark', 120, 260, 0.35);
+        this.sound('solid', { imp: 400 });
+      }
+      if (b.y + b.r > LID_Y - 6) b.thrust = 0;
+    }
+    const P = this.portals;
+    if (P && !P.closing && P.a > 0.9 && !b.ported && b.vy > 0) {
+      const dx = (b.x - P.inX) / P.rx;
+      const dy = (b.y - P.inY) / (P.ry + b.r * 0.5);
+      if (dx * dx + dy * dy < 1) {
+        this.teleport(b);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  endEffects() {
+    if (this.rocketArm) this.rocketArm = null;
+    for (const h of this.holes) if (!h.closing) this.collapseHole(h, false);
+    if (this.bumpers.length) this.clearBumpers();
+    if (this.portals && !this.portals.closing) this.closePortals();
+    if (this.flip) this.endFlip();
+  }
+
+  async openHole(team) {
+    const g = this.grid;
+    const x = W / 2 + (this.rng() - 0.5) * W * 0.34;
+    const y = g.y0 + (g.y1 - g.y0) * 0.48;
+    const h = { x, y, r: 0, r0: 26, R: Math.min(160, g.sx * 2), a: 0, spin: 0, pull: 0, flash: 0, color: team.color, closing: false };
+    this.holes.push(h);
+    const c = (this.counter = { a: 0, value: 0, shown: 0, bump: 0, final: false, badge: '', badgeA: 0 });
+    this.tween(0.3, k => (c.a = k), ease.outCubic);
+    this.sound('hole');
+    this.shake = 0.6;
+    this.wake();
+    await this.tween(0.55, k => {
+      h.r = h.r0 * k;
+      h.a = Math.min(1, k);
+    }, ease.outBack);
+    const near = g.pegs
+      .filter(p => p.alive && p.s > 0.5 && Math.hypot(p.x - x, p.y - y) < h.R)
+      .map(p => ({ p, d: Math.hypot(p.x - x, p.y - y) }))
+      .sort((a, b) => a.d - b.d);
+    let last = 0;
+    for (const { p, d } of near) {
+      if (p.type === 'solid') {
+        p.wob = 1;
+        continue;
+      }
+      const delay = (d / h.R) * 0.5;
+      const dur = 0.6 + (d / h.R) * 0.35;
+      last = Math.max(last, delay + dur);
+      p.alive = false;
+      p.suck = { h, a0: Math.atan2(p.y - y, p.x - x), d0: d, t: -delay, dur };
+      this.sucking.push(p);
+    }
+    await this.wait(last + 0.2);
+    h.pull = 1;
+  }
+
+  updateHoles(dt) {
+    for (const h of this.holes) {
+      h.spin += dt * (h.pull > 0 ? 3.4 : 2.4);
+      h.flash = Math.max(0, h.flash - dt * 5);
+    }
+    for (let i = 0; i < this.sucking.length; i++) {
+      const p = this.sucking[i];
+      const s = p.suck;
+      if (!s) {
+        this.sucking.splice(i--, 1);
+        continue;
+      }
+      s.t += dt;
+      if (s.t < 0) continue;
+      const k = Math.min(1, s.t / s.dur);
+      const e = k * k;
+      const ang = s.a0 + e * 4.4;
+      const dist = s.d0 * (1 - e);
+      p.ox = s.h.x + Math.cos(ang) * dist - p.x;
+      p.oy = s.h.y + Math.sin(ang) * dist - p.y;
+      p.s = 1 - e * 0.88;
+      if (k < 1) continue;
+      p.s = 0;
+      p.ox = p.oy = 0;
+      p.suck = null;
+      this.sucking.splice(i--, 1);
+      const pts = PEG_POINTS[p.type];
+      this.prePts += pts;
+      const c = this.counter;
+      c.value += pts;
+      c.shown = c.value;
+      c.bump = 1;
+      s.h.flash = 1;
+      this.sound('slurp');
+    }
+  }
+
+  slingshot(b, h) {
+    if (h.pull <= 0) return;
+    h.pull = 0;
+    const ang = -Math.PI / 2 + (this.rng() - 0.5) * 1.7;
+    const off = h.r + b.r + 2;
+    b.x = clamp(h.x + Math.cos(ang) * off, b.r, W - b.r);
+    b.y = h.y + Math.sin(ang) * off;
+    b.vx = Math.cos(ang) * 700;
+    b.vy = Math.sin(ang) * 700;
+    b.best = b.y;
+    b.stall = 0;
+    this.floaters.push({ x: h.x, y: h.y - 44, str: 'Slingshot!', color: '#FFFFFF', t: 0, size: 26, life: 1.1 });
+    this.sound('slingshot');
+    this.collapseHole(h, true);
+  }
+
+  collapseHole(h, big) {
+    h.closing = true;
+    h.pull = 0;
+    const r0 = h.r;
+    this.parts.push({ x: h.x, y: h.y, vx: 0, vy: 0, g: 0, drag: 0, life: 0.5, t: 0, size: h.R * 1.1, color: '#FFFFFF', shape: 'oring', rot: 0, vr: 0 });
+    this.tween(big ? 0.35 : 0.28, k => {
+      h.r = r0 * (1 - k);
+      h.a = 1 - k;
+    }, ease.inBack).then(() => {
+      this.holes = this.holes.filter(x => x !== h);
+      this.parts.push({ x: h.x, y: h.y, vx: 0, vy: 0, g: 0, drag: 0, life: 0.4, t: 0, size: big ? 44 : 26, color: '#FFFFFF', shape: 'flashstar', rot: 0, vr: 0 });
+      this.burst(h.x, h.y, big ? 22 : 12, ['#FFFFFF', h.color, '#C9B8FF'], 'spark', 160, big ? 420 : 260, 0.6);
+      this.shake = Math.max(this.shake, big ? 0.9 : 0.4);
+    });
+  }
+
+  drawHole(g, h) {
+    const r = h.r;
+    if (r < 0.5 || h.a < 0.01) return;
+    const t = this.theme;
+    g.save();
+    g.globalAlpha = h.a;
+    const glow = g.createRadialGradient(h.x, h.y, r * 0.8, h.x, h.y, r * 5);
+    glow.addColorStop(0, 'rgba(30,10,60,0.8)');
+    glow.addColorStop(0.3, rgba(h.color, 0.32));
+    glow.addColorStop(1, rgba(h.color, 0));
+    g.fillStyle = glow;
+    circle(g, h.x, h.y, r * 5);
+    g.fill();
+    g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const lane = i % 3;
+      const rad = r * (1.9 + lane * 0.6);
+      const a0 = h.spin * (1.8 - lane * 0.35) + i * 1.05;
+      g.globalAlpha = h.a * (0.35 + lane * 0.15);
+      g.strokeStyle = i % 2 ? '#FFFFFF' : h.color;
+      g.lineWidth = 2.4 - lane * 0.5;
+      g.beginPath();
+      g.arc(h.x, h.y, rad, a0, a0 + 0.9);
+      g.stroke();
+    }
+    g.globalAlpha = h.a;
+    const rx = r * 2.5;
+    const ry = r * 0.7;
+    const disk = (a0, a1) => {
+      g.beginPath();
+      g.ellipse(h.x, h.y, rx, ry, -0.3, a0, a1);
+      g.strokeStyle = t.ink;
+      g.lineWidth = 10;
+      g.stroke();
+      g.strokeStyle = h.color;
+      g.lineWidth = 6.5;
+      g.stroke();
+      g.setLineDash([9, 13]);
+      g.lineDashOffset = -h.spin * 28;
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 2.2;
+      g.stroke();
+      g.setLineDash([]);
+    };
+    disk(Math.PI, TAU);
+    circle(g, h.x, h.y, r);
+    g.fillStyle = '#06020E';
+    g.fill();
+    g.strokeStyle = h.flash > 0.05 ? '#FFFFFF' : rgba('#FFFFFF', 0.7);
+    g.lineWidth = 2.5 + h.flash * 2.5;
+    g.stroke();
+    disk(0, Math.PI);
+    g.restore();
+  }
+
+  fireLaser(b, p) {
+    b.lasers++;
+    this.beams.push({ row: p.row, y: p.y, x0: p.x, t: 0, color: b.color, ball: b });
+    this.shake = Math.max(this.shake, 0.35);
+    this.sound('laser');
+  }
+
+  updateBeams(dt) {
+    for (let i = 0; i < this.beams.length; i++) {
+      const bm = this.beams[i];
+      bm.t += dt;
+      const reach = bm.t * 1700;
+      for (const p of this.grid.pegs) {
+        if (p.row !== bm.row || !p.alive || p.type === 'solid' || Math.abs(p.x - bm.x0) > reach) continue;
+        const b = bm.ball;
+        if (b.inBucket < 0 && !b.done) this.breakPeg(p, b, 'laser');
+        else {
+          const pts = this.breakPeg(p, null, 'laser');
+          if (this.drops && !this.drops.finished) {
+            this.drops.extraPegs += pts;
+            const c = this.counter;
+            c.value += pts;
+            c.shown = c.value;
+            c.bump = 1;
+          }
+        }
+        this.burst(p.x, p.y, 5, ['#FFFFFF', bm.color], 'spark', 90, 220, 0.3);
+      }
+      if (bm.t > 0.5) this.beams.splice(i--, 1);
+    }
+  }
+
+  drawBeam(g, bm) {
+    const k = bm.t / 0.5;
+    const reach = bm.t * 1700;
+    const xa = Math.max(0, bm.x0 - reach);
+    const xb = Math.min(W, bm.x0 + reach);
+    const a = k < 0.65 ? 1 : Math.max(0, 1 - (k - 0.65) / 0.35);
+    g.save();
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(xa, bm.y);
+    g.lineTo(xb, bm.y);
+    g.globalAlpha = a * 0.3;
+    g.strokeStyle = bm.color;
+    g.lineWidth = 18;
+    g.stroke();
+    g.globalAlpha = a;
+    g.strokeStyle = this.theme.ink;
+    g.lineWidth = 9;
+    g.stroke();
+    g.strokeStyle = bm.color;
+    g.lineWidth = 6;
+    g.stroke();
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = 2.4;
+    g.stroke();
+    g.restore();
+  }
+
+  async spawnBumpers(team) {
+    const g = this.grid;
+    const R = 25;
+    const spots = [];
+    for (let tries = 0; tries < 500 && spots.length < 3; tries++) {
+      const x = 72 + this.rng() * (W - 144);
+      const y = g.y0 + g.sy * 1.2 + this.rng() * Math.max(10, g.y1 - g.y0 - g.sy * 2.4);
+      if (spots.some(o => Math.hypot(o.x - x, o.y - y) < 150)) continue;
+      if (g.pegs.some(p => p.type === 'solid' && p.alive && Math.hypot(p.x - x, p.y - y) < R + p.r + 2 * BALL_R + 4)) continue;
+      spots.push({ x, y });
+    }
+    this.sound('pinball');
+    this.wake();
+    const jobs = spots.map((o, i) => {
+      const bp = { x: o.x, y: o.y, r: 0, R, flash: 0, color: team.color };
+      this.bumpers.push(bp);
+      return this.wait(0.1 + i * 0.16).then(() => {
+        for (const p of g.pegs) {
+          if (!p.alive || p.type === 'solid' || Math.hypot(p.x - o.x, p.y - o.y) > R + p.r + 10) continue;
+          p.alive = false;
+          const s0 = p.s;
+          this.tween(0.18, k => (p.s = s0 * (1 - k)), ease.inQuad);
+        }
+        this.sound('bump', { n: i * 2 });
+        this.burst(o.x, o.y, 12, ['#FFFFFF', team.color], 'spark', 120, 280, 0.45);
+        this.parts.push({ x: o.x, y: o.y, vx: 0, vy: 0, g: 0, drag: 0, life: 0.4, t: 0, size: R * 2.4, color: team.color, shape: 'oring', rot: 0, vr: 0 });
+        return this.tween(0.45, k => (bp.r = R * k), ease.outBack);
+      });
+    });
+    await Promise.all(jobs);
+    await this.wait(0.15);
+  }
+
+  bump(b, bp) {
+    bp.flash = 1;
+    b.bumps = (b.bumps || 0) + 1;
+    this.parts.push({ x: bp.x, y: bp.y, vx: 0, vy: 0, g: 0, drag: 0, life: 0.35, t: 0, size: bp.R * 2.3, color: '#FFFFFF', shape: 'oring', rot: 0, vr: 0 });
+    this.burst(b.x, b.y, 6, ['#FFFFFF', bp.color], 'spark', 100, 240, 0.3);
+    this.shake = Math.max(this.shake, 0.3);
+    if (b.bumps <= 15 && b.owner != null && !b.attract) {
+      b.pegPts += 3;
+      const c = this.counter;
+      c.value += 3;
+      c.shown = c.value;
+      c.bump = 1;
+      this.floaters.push({ x: bp.x, y: bp.y - bp.R - 8, str: '+3', color: '#FFFFFF', t: 0, size: 22 });
+    }
+    this.sound('bump', { n: b.bumps });
+  }
+
+  clearBumpers() {
+    const list = this.bumpers.slice();
+    list.forEach((bp, i) => {
+      const r0 = bp.r;
+      this.tween(0.25, k => (bp.r = r0 * (1 - k)), ease.inCubic, i * 0.06);
+    });
+    this.wait(0.3 + list.length * 0.06).then(() => {
+      this.bumpers = this.bumpers.filter(x => !list.includes(x));
+    });
+  }
+
+  drawBumper(g, bp) {
+    const t = this.theme;
+    const r = bp.r * (1 + bp.flash * 0.14);
+    if (r < 0.5) return;
+    circle(g, bp.x, bp.y + 4, r);
+    g.fillStyle = 'rgba(0,0,0,0.2)';
+    g.fill();
+    circle(g, bp.x, bp.y, r);
+    g.fillStyle = bp.color;
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 3.5;
+    g.stroke();
+    circle(g, bp.x, bp.y, r * 0.62);
+    g.fillStyle = bp.flash > 0.05 ? '#FFFFFF' : '#FFF4D6';
+    g.fill();
+    g.lineWidth = 2.5;
+    g.stroke();
+    circle(g, bp.x, bp.y, r * 0.28);
+    g.fillStyle = bp.color;
+    g.fill();
+    g.stroke();
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(bp.x, bp.y, r * 0.8, -2.6, -1.7);
+    g.strokeStyle = 'rgba(255,255,255,0.8)';
+    g.lineWidth = 3;
+    g.stroke();
+    if (bp.flash > 0.02) {
+      g.globalAlpha = bp.flash;
+      circle(g, bp.x, bp.y, r + 5 + (1 - bp.flash) * 12);
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 3;
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+  }
+
+  async openPortals() {
+    const g = this.grid;
+    const best = this.buckets.reduce((bi, b, i, a) => (b.value > a[bi].value ? i : bi), 0);
+    const bw = W / this.buckets.length;
+    const P = (this.portals = {
+      inX: 96 + this.rng() * (W - 192),
+      inY: g.y0 + (g.y1 - g.y0) * 0.3,
+      outX: (best + 0.5) * bw,
+      outY: Math.min(g.y1 + 24, LID_Y - 34),
+      rx: Math.min(46, bw / 2 - 6),
+      ry: 15,
+      a: 0,
+      spin: 0,
+      closing: false,
+      flashOut: 0,
+    });
+    P.rx = Math.max(P.rx, 34);
+    const clear = (x, y) => {
+      for (const p of g.pegs) {
+        if (!p.alive || Math.abs(p.x - x) > P.rx + p.r + 8 || Math.abs(p.y - y) > P.ry + p.r + 18) continue;
+        p.alive = false;
+        const s0 = p.s;
+        this.tween(0.18, k => (p.s = s0 * (1 - k)), ease.inQuad);
+      }
+    };
+    clear(P.inX, P.inY);
+    clear(P.outX, P.outY);
+    this.buckets[best].flash = 1;
+    this.sound('portal');
+    this.wake();
+    await this.tween(0.5, k => (P.a = k), ease.outBack);
+    await this.wait(0.2);
+  }
+
+  teleport(b) {
+    const P = this.portals;
+    b.ported = true;
+    b.script = true;
+    const r0 = b.r;
+    const x0 = b.x;
+    const y0 = b.y;
+    this.sound('portal-in');
+    this.burst(P.inX, P.inY, 12, [PORTAL_IN, '#FFFFFF'], 'spark', 120, 280, 0.4);
+    this.tween(0.2, k => {
+      b.x = lerp(x0, P.inX, k);
+      b.y = lerp(y0, P.inY, k);
+      b.r = r0 * (1 - k * 0.85);
+    }, ease.inCubic).then(async () => {
+      b.hidden = true;
+      await this.wait(0.2);
+      b.x = P.outX;
+      b.y = P.outY;
+      b.hidden = false;
+      P.flashOut = 1;
+      this.tween(0.4, k => (P.flashOut = 1 - k));
+      this.sound('portal-out');
+      this.burst(P.outX, P.outY, 16, [PORTAL_OUT, '#FFFFFF'], 'spark', 140, 320, 0.45);
+      this.floaters.push({ x: P.outX, y: P.outY - 30, str: 'Portal!', color: '#FFFFFF', t: 0, size: 24 });
+      await this.tween(0.2, k => (b.r = lerp(r0 * 0.15, r0, k)), ease.outBack);
+      b.r = r0;
+      b.vx = 0;
+      b.vy = 140;
+      b.best = b.y;
+      b.stall = 0;
+      b.script = false;
+    });
+  }
+
+  closePortals() {
+    const P = this.portals;
+    P.closing = true;
+    this.tween(0.3, k => (P.a = 1 - k), ease.inCubic).then(() => {
+      if (this.portals === P) this.portals = null;
+    });
+  }
+
+  drawPortals(g, P) {
+    this.drawPortal(g, P.inX, P.inY, P.rx, P.ry, PORTAL_IN, P.a, P.spin, 0);
+    this.drawPortal(g, P.outX, P.outY, P.rx, P.ry, PORTAL_OUT, P.a, -P.spin, P.flashOut);
+  }
+
+  drawPortal(g, x, y, rx, ry, color, a, spin, flash) {
+    if (a < 0.01) return;
+    const t = this.theme;
+    const k = Math.max(0, a);
+    g.save();
+    g.translate(x, y);
+    g.scale(k, k);
+    g.globalAlpha = 0.32 + flash * 0.4;
+    g.beginPath();
+    g.ellipse(0, 0, rx + 11, ry + 8, 0, 0, TAU);
+    g.fillStyle = color;
+    g.fill();
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.ellipse(0, 0, rx, ry, 0, 0, TAU);
+    g.fillStyle = '#120A26';
+    g.fill();
+    g.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const q = 0.3 + i * 0.17;
+      const a0 = spin * (2.6 - i * 0.4) * (i % 2 ? -1 : 1) + i * 1.3;
+      g.beginPath();
+      g.ellipse(0, 0, rx * q, ry * q, 0, a0, a0 + 2.6);
+      g.globalAlpha = 0.85;
+      g.strokeStyle = i % 2 ? '#FFFFFF' : color;
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.ellipse(0, 0, rx, ry, 0, 0, TAU);
+    g.strokeStyle = t.ink;
+    g.lineWidth = 7;
+    g.stroke();
+    g.strokeStyle = color;
+    g.lineWidth = 4;
+    g.stroke();
+    g.restore();
+  }
+
+  updateRocketArm(dt) {
+    const arm = this.rocketArm;
+    const b = arm.ball;
+    arm.t += dt;
+    arm.hint = Math.min(1, arm.hint + dt * 3);
+    arm.ang = Math.PI / 2 + Math.sin(arm.t * 2.7) * 1.12;
+    if (b.done || b.inBucket >= 0) {
+      this.rocketArm = null;
+      return;
+    }
+    const g = this.grid;
+    if (!b.script && (arm.t > 4.2 || b.y > g.y0 + (g.y1 - g.y0) * 0.72)) this.fireRocket();
+  }
+
+  fireRocket() {
+    const arm = this.rocketArm;
+    if (!arm) return;
+    this.rocketArm = null;
+    const b = arm.ball;
+    if (b.done || b.inBucket >= 0) return;
+    b.dir = [Math.cos(arm.ang), Math.sin(arm.ang)];
+    b.thrust = 0.8;
+    this.shake = Math.max(this.shake, 0.7);
+    this.burst(b.x - b.dir[0] * b.r, b.y - b.dir[1] * b.r, 16, ['#FFD34D', '#FFF4C2', '#FFFFFF'], 'spark', 140, 340, 0.45);
+    this.sound('launch');
+  }
+
+  updateRocketBall(b, dt) {
+    let target = b.rot;
+    if (this.rocketArm && this.rocketArm.ball === b) target = this.rocketArm.ang;
+    else if (b.thrust > 0) target = Math.atan2(b.dir[1], b.dir[0]);
+    else if (Math.hypot(b.vx, b.vy) > 60) target = Math.atan2(b.vy, b.vx);
+    let d = target - b.rot;
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
+    b.rot += d * (1 - Math.exp(-dt * (b.thrust > 0 ? 30 : 12)));
+    if (b.thrust > 0 && !b.hidden) {
+      const bx = b.x - Math.cos(b.rot) * b.r * 1.6;
+      const by = b.y - Math.sin(b.rot) * b.r * 1.6;
+      const rnd = (a, c) => a + this.rng() * (c - a);
+      this.parts.push({ x: bx, y: by, vx: -Math.cos(b.rot) * 120 + rnd(-30, 30), vy: -Math.sin(b.rot) * 120 + rnd(-30, 30), g: -60, drag: 3, life: rnd(0.4, 0.6), t: 0, size: rnd(6, 11), color: '#E6E2DA', shape: 'puff', rot: 0, vr: 0 });
+      this.parts.push({ x: bx, y: by, vx: -Math.cos(b.rot) * 260 + rnd(-60, 60), vy: -Math.sin(b.rot) * 260 + rnd(-60, 60), g: 0, drag: 2, life: 0.25, t: 0, size: 3, color: '#FFD34D', shape: 'spark', rot: 0, vr: 0 });
+    }
+  }
+
+  drawRocket(g, b) {
+    const t = this.theme;
+    const r = b.r;
+    g.save();
+    g.translate(b.x, b.y);
+    g.rotate(b.rot || 0);
+    g.scale(1.3, 1.3);
+    g.lineJoin = 'round';
+    if (b.thrust > 0) {
+      const fl = 1 + Math.sin(this.time * 70) * 0.2;
+      g.beginPath();
+      g.moveTo(-r * 1.0, -r * 0.5);
+      g.lineTo(-r * 2.7 * fl, 0);
+      g.lineTo(-r * 1.0, r * 0.5);
+      g.closePath();
+      g.fillStyle = '#FFB020';
+      g.fill();
+      g.beginPath();
+      g.moveTo(-r * 1.0, -r * 0.28);
+      g.lineTo(-r * 1.9 * fl, 0);
+      g.lineTo(-r * 1.0, r * 0.28);
+      g.closePath();
+      g.fillStyle = '#FFF4C2';
+      g.fill();
+    }
+    g.beginPath();
+    g.moveTo(-r * 0.3, -r * 0.6);
+    g.lineTo(-r * 1.3, -r * 1.2);
+    g.lineTo(-r * 1.05, -r * 0.42);
+    g.closePath();
+    g.moveTo(-r * 0.3, r * 0.6);
+    g.lineTo(-r * 1.3, r * 1.2);
+    g.lineTo(-r * 1.05, r * 0.42);
+    g.closePath();
+    g.fillStyle = '#FFFFFF';
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 2.2;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(r * 1.5, 0);
+    g.quadraticCurveTo(r * 0.95, -r * 0.74, r * 0.1, -r * 0.7);
+    g.lineTo(-r * 1.05, -r * 0.6);
+    g.lineTo(-r * 1.05, r * 0.6);
+    g.lineTo(r * 0.1, r * 0.7);
+    g.quadraticCurveTo(r * 0.95, r * 0.74, r * 1.5, 0);
+    g.closePath();
+    g.fillStyle = b.color;
+    g.fill();
+    g.lineWidth = 2.6;
+    g.stroke();
+    circle(g, r * 0.25, 0, r * 0.3);
+    g.fillStyle = '#DFF3FF';
+    g.fill();
+    g.lineWidth = 2;
+    g.stroke();
+    g.restore();
+  }
+
+  drawRocketAim(g, arm) {
+    const t = this.theme;
+    const b = arm.ball;
+    if (b.hidden) return;
+    const cx = Math.cos(arm.ang);
+    const cy = Math.sin(arm.ang);
+    const x0 = b.x + cx * b.r * 1.9;
+    const y0 = b.y + cy * b.r * 1.9;
+    const x1 = b.x + cx * (b.r * 1.9 + 78);
+    const y1 = b.y + cy * (b.r * 1.9 + 78);
+    g.save();
+    g.globalAlpha = arm.hint;
+    g.lineCap = 'round';
+    g.setLineDash([9, 9]);
+    g.lineDashOffset = -this.time * 50;
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x1, y1);
+    g.strokeStyle = t.ink;
+    g.lineWidth = 7;
+    g.stroke();
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = 3.5;
+    g.stroke();
+    g.setLineDash([]);
+    g.beginPath();
+    g.moveTo(x1 + cx * 14, y1 + cy * 14);
+    g.lineTo(x1 - cy * 10, y1 + cx * 10);
+    g.lineTo(x1 + cy * 10, y1 - cx * 10);
+    g.closePath();
+    g.fillStyle = '#FFFFFF';
+    g.fill();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 2.5;
+    g.lineJoin = 'round';
+    g.stroke();
+    g.globalAlpha = arm.hint * (0.75 + Math.sin(this.time * 5) * 0.25);
+    text(g, 'Tap to fire!', clamp(b.x, 70, W - 70), Math.max(ZONE_H + 14, b.y - b.r - 30), 20, '#FFFFFF', t.ink, 6, 700);
+    g.restore();
+  }
+
+  startFlip(b) {
+    b.flipped = true;
+    if (this.flip) return;
+    const f = (this.flip = { k: 0, ending: false });
+    for (const o of this.balls) {
+      if (!o.upside) continue;
+      o.flipped = true;
+      if (o.inBucket < 0) {
+        o.vy = -Math.abs(o.vy) * 0.4 - 110;
+        o.best = o.y;
+      }
+    }
+    this.sound('flip');
+    this.shake = Math.max(this.shake, 0.6);
+    if (!REDUCED) this.canvas.classList.add('flipped');
+    this.floaters.push({ x: W / 2, y: this.midY, str: 'Upside down!', color: '#FFFFFF', t: 0, size: 34, life: 1.2, rot: REDUCED ? 0 : Math.PI });
+    this.tween(0.12, k => (f.k = k));
+    this.wait(1.05).then(() => {
+      if (this.flip === f) this.endFlip();
+    });
+  }
+
+  endFlip() {
+    const f = this.flip;
+    if (!f || f.ending) return;
+    f.ending = true;
+    this.canvas.classList.remove('flipped');
+    this.sound('whoosh');
+    const k0 = f.k;
+    this.tween(0.15, k => (f.k = k0 * (1 - k))).then(() => {
+      if (this.flip === f) this.flip = null;
+    });
+  }
+
   async fireworks() {
     const bw = W / this.buckets.length;
     const jobs = [];
@@ -1425,6 +2175,10 @@ export class Board {
       return tb && Math.hypot(p.x - tb.x, p.y - tb.y) < tb.r * 1.25;
     };
     this.canvas.addEventListener('pointerdown', e => {
+      if (this.rocketArm) {
+        this.fireRocket();
+        return;
+      }
       if (!this.sling) return;
       const s = this.sling;
       if (!s.ready || s.released) return;
@@ -1555,6 +2309,8 @@ export class Board {
 
     this.drawBucketBacks(g);
 
+    for (const h of this.holes) this.drawHole(g, h);
+
     const pegSpr = {};
     for (const p of this.grid.pegs) {
       if (p.s <= 0.01) continue;
@@ -1572,11 +2328,17 @@ export class Board {
     g.globalAlpha = 1;
 
     for (const ch of this.chimneys) this.drawChimney(g, ch);
+    if (this.portals) this.drawPortals(g, this.portals);
+    for (const bp of this.bumpers) this.drawBumper(g, bp);
 
     this.drawParts(g, false);
 
     for (const b of this.balls) {
       if (b.hidden) continue;
+      if (b.skin === 'rocket') {
+        this.drawRocket(g, b);
+        continue;
+      }
       if (b.r > 40) {
         g.save();
         g.translate(b.x, b.y);
@@ -1609,6 +2371,9 @@ export class Board {
     }
     g.globalAlpha = 1;
 
+    for (const bm of this.beams) this.drawBeam(g, bm);
+    if (this.rocketArm) this.drawRocketAim(g, this.rocketArm);
+
     for (const r of this.rockets) {
       circle(g, r.cx ?? r.x, r.cy ?? r.y, 4);
       g.fillStyle = '#FFE7A6';
@@ -1621,7 +2386,13 @@ export class Board {
       const pop = k < 0.18 ? ease.outBack(k / 0.18) : 1;
       g.globalAlpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
       const size = f.size || 25;
-      text(g, f.str, f.x, f.y - ease.outCubic(k) * 34, size * pop, f.color, t.ink, size * 0.24);
+      if (f.rot) {
+        g.save();
+        g.translate(f.x, f.y);
+        g.rotate(f.rot);
+        text(g, f.str, 0, -ease.outCubic(k) * 20, size * pop, f.color, t.ink, size * 0.24);
+        g.restore();
+      } else text(g, f.str, f.x, f.y - ease.outCubic(k) * 34, size * pop, f.color, t.ink, size * 0.24);
     }
     g.globalAlpha = 1;
 
@@ -2101,7 +2872,7 @@ export class Board {
 
   drawParts(g, front) {
     for (const p of this.parts) {
-      const isFront = p.shape === 'rect' || p.shape === 'star' || p.shape === 'flake' || p.shape === 'spark' || p.shape === 'flashstar' || p.shape === 'shard' || p.shape === 'cork';
+      const isFront = p.shape === 'rect' || p.shape === 'star' || p.shape === 'flake' || p.shape === 'spark' || p.shape === 'flashstar' || p.shape === 'shard' || p.shape === 'cork' || p.shape === 'oring';
       if (isFront !== front) continue;
       const k = p.t / p.life;
       g.globalAlpha = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1;
@@ -2171,6 +2942,14 @@ export class Board {
           g.globalAlpha = 1 - k;
           sparkle(g, p.x, p.y, p.size * (0.6 + k));
           g.fill();
+          break;
+        }
+        case 'oring': {
+          g.globalAlpha = 1 - k;
+          g.strokeStyle = p.color;
+          g.lineWidth = 6 * (1 - k) + 1;
+          circle(g, p.x, p.y, p.size * (0.35 + k * 0.9));
+          g.stroke();
           break;
         }
         case 'ring': {

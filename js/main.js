@@ -31,7 +31,7 @@ const pageFx = new PageFx($('#fx-bg'));
 const party = new Party($('#fx-top'));
 
 const setup = loadSetup();
-const game = { run: 0, teams: [], round: 0, rounds: 8, deck: [], deckPos: 0, log: [], paused: false, active: -1, asked: 0, rng: Math.random, brunoUsed: false, silentBy: null, flags: {} };
+const game = { run: 0, teams: [], round: 0, rounds: 8, deck: [], deckPos: 0, log: [], paused: false, active: -1, asked: 0, rng: Math.random, brunoUsed: false, silentBy: null, flags: {}, recentPU: [] };
 let qs = null;
 let tray = null;
 let toastTimer = 0;
@@ -892,7 +892,10 @@ async function powerOffer(team) {
   const bonus = team.bonus.splice(0);
   team.stars = 0;
   renderMeta(i);
-  const ids = [...bonus, ...drawOffer(count, { teams: game.teams, team, mode: setup.theme, glass: glassLeft(), off: setup.puOff || [] }, game.rng)];
+  const drawn = drawOffer(count, { teams: game.teams, team, mode: setup.theme, glass: glassLeft(), off: setup.puOff || [], recent: game.recentPU }, game.rng);
+  game.recentPU.push(...drawn);
+  if (game.recentPU.length > 16) game.recentPU.splice(0, game.recentPU.length - 16);
+  const ids = [...bonus, ...drawn];
   if (!ids.length) return null;
   return offer(team, ids);
 }
@@ -928,6 +931,12 @@ async function applyPower(team, pick, plan) {
     case 'snowball':
     case 'unboxing':
     case 'bruno':
+    case 'blackhole':
+    case 'rocket':
+    case 'laser':
+    case 'pinball':
+    case 'portal':
+    case 'upside':
       plan.mods[id] = true;
       break;
     case 'twinsies':
@@ -1089,6 +1098,9 @@ async function playTurn(team, i, r, alive) {
     plan.discoIdx = shuffle(board.buckets.map((_, k) => k), game.rng).slice(0, Math.min(3, board.buckets.length));
     await board.discoBall(plan.discoIdx);
   }
+  if (plan.mods.blackhole) await board.openHole(team);
+  if (plan.mods.portal) await board.openPortals();
+  if (plan.mods.pinball) await board.spawnBumpers(team);
   if (!alive()) return;
 
   const nz = board.grid.spec.zones;
@@ -1205,6 +1217,7 @@ async function startGame() {
   game.asked = 0;
   game.paused = false;
   game.brunoUsed = false;
+  game.recentPU = [];
   game.silentBy = null;
   game.flags = {};
   game.rng = mulberry32((Math.random() * 2 ** 32) >>> 0);
@@ -1476,6 +1489,13 @@ function bindGame() {
       if (enter && !native) {
         e.preventDefault();
         board.doTap();
+      }
+      return;
+    }
+    if (board.rocketArm) {
+      if (enter && !native) {
+        e.preventDefault();
+        board.fireRocket();
       }
       return;
     }

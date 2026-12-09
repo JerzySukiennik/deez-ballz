@@ -398,6 +398,22 @@ export function drawSkin(g, skin, color, r, t) {
       g.stroke();
       return;
     }
+    case 'laser': {
+      glossBall(g, color, r, t.ink);
+      for (const sx of [-1, 1]) {
+        g.beginPath();
+        g.ellipse(sx * r * 0.36, -r * 0.08, r * 0.27, r * 0.33, 0, 0, TAU);
+        g.fillStyle = '#FFFFFF';
+        g.fill();
+        g.strokeStyle = t.ink;
+        g.lineWidth = 1.6;
+        g.stroke();
+        circle(g, sx * r * 0.3, -r * 0.02, r * 0.13);
+        g.fillStyle = t.ink;
+        g.fill();
+      }
+      return;
+    }
     default:
       t.drawBall(g, color, r);
   }
