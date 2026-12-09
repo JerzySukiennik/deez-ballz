@@ -3350,6 +3350,53 @@ body[data-screen='editor'] .editor {
   margin-top: 4px;
 }
 
+:where(.btn, .seg button, .opt, .target, .ed-row, .ed-pu) {
+  position: relative;
+}
+
+:where(.btn, .seg button, .pcard, .opt, .target, .ed-row, .ed-pu)::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
+.seg button::after {
+  inset: 0;
+}
+
+.btn:hover::after,
+.pcard:hover::after,
+.opt:hover:not(:disabled)::after,
+.ed-pu:hover::after {
+  transform: translateY(2px);
+}
+
+.seg button:hover::after {
+  transform: translateY(1px);
+}
+
+.target:hover::after {
+  transform: translateX(-4px);
+}
+
+.ed-row:hover::after {
+  transform: translateX(-3px);
+}
+
+.btn:active::after {
+  transform: translateY(-4px);
+}
+
+.ed-pu:active::after {
+  transform: translateY(-3px);
+}
+
+.btn:disabled::after,
+.ed-row.sel::after,
+.seg button:disabled::after {
+  transform: none;
+}
+
 @media (max-width: 820px) {
   body[data-screen='title'] .app {
     grid-template-columns: minmax(0, 1fr);
