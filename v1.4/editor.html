@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deez Ballz Editor</title>
+<meta name="theme-color" content="#17C2A4">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script>
+try {
+  const t = JSON.parse(localStorage.getItem('deezballz.setup.v2') || '{}').theme;
+  document.documentElement.style.background = { xmas: '#13284b', newyear: '#0e0c2a' }[t] || '#17c2a4';
+} catch {}
+location.replace('./?editor');
+</script>
+</head>
+<body>
+<noscript>Deez Ballz needs JavaScript. <a href="./">Open the game</a></noscript>
+</body>
+</html>
