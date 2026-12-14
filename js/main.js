@@ -113,11 +113,18 @@ function renderDeckSelect() {
   const list = deckList();
   if (!list.some(d => d.id === setup.deck)) setup.deck = DEMO;
   sel.innerHTML = '';
-  for (const d of list) {
-    const o = document.createElement('option');
-    o.value = d.id;
-    o.textContent = `${d.name || 'Untitled deck'} (${d.demo ? d.questions.length : deckQuestions(d.id).length})`;
-    sel.append(o);
+  const groups = [['Built-in', list.filter(d => d.demo)], ['Your decks', list.filter(d => !d.demo)]];
+  for (const [label, items] of groups) {
+    if (!items.length) continue;
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const d of items) {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = `${d.name || 'Untitled deck'} (${deckQuestions(d.id).length})`;
+      g.append(o);
+    }
+    sel.append(g);
   }
   sel.value = setup.deck;
 }

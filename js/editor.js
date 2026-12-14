@@ -1,6 +1,5 @@
 // Deez Ballz: deck and question editor (list on the left, question card on the right) and the power-up picker.
-import { DEMO, TYPES, MAX_OPTIONS, loadDecks, saveDecks, newId, typeOf, sanitize, problem, parseBulk, exportDeck, importDecks } from './decks.js';
-import { DECK } from './deck.js';
+import { DEMO, BUILTIN, builtin, TYPES, MAX_OPTIONS, loadDecks, saveDecks, newId, typeOf, sanitize, problem, parseBulk, exportDeck, importDecks } from './decks.js';
 import { POWERUPS, iconSvg } from './powerups.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -89,7 +88,7 @@ export function initEditor(opts) {
 
 export function openEditor() {
   st.decks = loadDecks();
-  st.cur = ctx.setup.deck && (ctx.setup.deck === DEMO || st.decks.some(d => d.id === ctx.setup.deck)) ? ctx.setup.deck : st.decks[0]?.id || DEMO;
+  st.cur = ctx.setup.deck && (builtin(ctx.setup.deck) || st.decks.some(d => d.id === ctx.setup.deck)) ? ctx.setup.deck : st.decks[0]?.id || DEMO;
   st.sel = 0;
   st.undo = null;
   $('#ed-undo').hidden = true;
@@ -113,10 +112,8 @@ function close() {
   ctx.onClose();
 }
 
-const demoDeck = () => ({ id: DEMO, name: 'Demo deck', questions: DECK, demo: true });
-
 function deck() {
-  return st.cur === DEMO ? demoDeck() : st.decks.find(d => d.id === st.cur);
+  return builtin(st.cur) || st.decks.find(d => d.id === st.cur);
 }
 
 function save() {
@@ -157,11 +154,19 @@ function renderAll() {
 function renderDeckSelect() {
   const sel = $('#ed-deck');
   sel.innerHTML = '';
-  for (const d of [demoDeck(), ...st.decks]) {
-    const o = document.createElement('option');
-    o.value = d.id;
-    o.textContent = `${d.name || 'Untitled deck'} (${d.questions.length})`;
-    sel.append(o);
+  const list = [...BUILTIN, ...st.decks];
+  const groups = [['Built-in', list.filter(d => d.demo)], ['Your decks', list.filter(d => !d.demo)]];
+  for (const [label, items] of groups) {
+    if (!items.length) continue;
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const d of items) {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = `${d.name || 'Untitled deck'} (${d.questions.length})`;
+      g.append(o);
+    }
+    sel.append(g);
   }
   sel.value = st.cur;
 }
@@ -254,11 +259,11 @@ function renderCard() {
   if (d.demo) {
     const note = document.createElement('div');
     note.className = 'ed-note';
-    note.innerHTML = `<p><b>The demo deck is read-only.</b> Copy it to change the questions, or start a new deck.</p>`;
+    note.innerHTML = `<p><b>Built-in decks are read-only.</b> Copy this one to change the questions, or start a new deck.</p>`;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'btn btn-sm';
-    b.innerHTML = `${I.dup}<span>Copy demo deck</span>`;
+    b.innerHTML = `${I.dup}<span>Copy deck</span>`;
     b.addEventListener('click', dupDeck);
     note.append(b);
     card.append(note);

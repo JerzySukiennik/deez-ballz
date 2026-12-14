@@ -1,15 +1,24 @@
-// Deez Ballz: user question decks in localStorage, validation, bulk text parsing, import and export.
+// Deez Ballz: built-in and user question decks (localStorage), validation, bulk text parsing, import and export.
 import { DECK } from './deck.js';
+import { SPANISH } from './deck-spanish.js';
 
 const KEY = 'deezballz.decks.v1';
 export const DEMO = 'demo';
 export const TYPES = ['reveal', 'text', 'tf', 'choice'];
 export const MAX_OPTIONS = 6;
+export const BUILTIN = [
+  { id: DEMO, name: 'Demo deck', questions: DECK, demo: true },
+  { id: 'es-familia', name: 'Hiszpański: familia, szkoła, hay/está', questions: SPANISH, demo: true },
+];
+
+export function builtin(id) {
+  return BUILTIN.find(d => d.id === id) || null;
+}
 
 export function loadDecks() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.decks)) return s.decks.filter(d => d && d.id && Array.isArray(d.questions));
+    if (s && Array.isArray(s.decks)) return s.decks.filter(d => d && d.id && Array.isArray(d.questions) && !builtin(d.id));
   } catch {
     return [];
   }
@@ -73,11 +82,12 @@ function forGame(q) {
 }
 
 export function deckList() {
-  return [{ id: DEMO, name: 'Demo deck', questions: DECK, demo: true }, ...loadDecks()];
+  return [...BUILTIN, ...loadDecks()];
 }
 
 export function deckQuestions(id) {
-  if (!id || id === DEMO) return DECK.slice();
+  const b = builtin(id || DEMO);
+  if (b) return b.questions.slice();
   const d = loadDecks().find(x => x.id === id);
   return d ? d.questions.filter(q => !problem(q)).map(forGame) : [];
 }

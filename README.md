@@ -27,7 +27,7 @@ A party plinko quiz for classrooms and game nights. Teams take turns answering a
 
 **Edit** next to the deck picker opens the editor.
 
-- **Questions**: make decks, add, reorder, copy and delete questions, switch the question type, mark the right answer and add a GIF: search GIPHY right in the card (an empty search uses the answer) or paste any GIF link. Questions with something missing get a warning and are skipped in the game until fixed. **Use in game** picks the deck for the next game. The demo deck is read-only; copy it to change it.
+- **Questions**: make decks, add, reorder, copy and delete questions, switch the question type, mark the right answer and add a GIF: search GIPHY right in the card (an empty search uses the answer) or paste any GIF link. Questions with something missing get a warning and are skipped in the game until fixed. **Use in game** picks the deck for the next game. Two decks are built in: the demo deck and a Spanish deck (family, school, hay/está, ordinals) starring the crew. Built-in decks are read-only; copy one to change it.
 - **Bulk add**: one question per line, the part after `|` decides the type:
   - `Largest planet? | Jupiter`: reveal
   - `Capital of Japan? | =Tokyo; Tokio`: type in, extra accepted answers after `;`
@@ -129,6 +129,7 @@ Then open <http://localhost:8862>.
 - `js/fx.js`: snow, fireworks and the winner confetti
 - `js/audio.js`, `sounds/`, `music/`: sound effects, Mr. Bruno's voice and the mode music
 - `js/deck.js`: the demo question deck
+- `js/deck-spanish.js`: the built-in Spanish deck
 - `fonts/`: Grandstander and Nunito, self-hosted
 - `worker/`: the GIPHY search proxy (Cloudflare Worker)
 - `Niepotrzebne/`: dev server, headless screenshot and physics simulation scripts, the sound specs
@@ -143,7 +144,7 @@ Then open <http://localhost:8862>.
   - Ballz Drop: ["Little Party"](https://opengameart.org/content/little-party) by Snabisch, CC BY 3.0
 - Mr. Bruno's voice: generated with Gemini text-to-speech (voice Leda).
 - Sounds: rendered with [earshot](https://github.com/Leonxlnx/earshot) from public-domain recordings, free to use without credit (specs in `Niepotrzebne/sfx/`).
-- GIF search powered by [GIPHY](https://giphy.com).
+- GIF search powered by [GIPHY](https://giphy.com). The Spanish deck's GIFs are linked from GIPHY.
 - Demo deck GIFs from Wikimedia Commons:
   - [Newton's cradle](https://commons.wikimedia.org/wiki/File:Newtons_cradle_animation_book_2.gif) by DemonDeLuxe (Dominique Toussaint), CC BY-SA 3.0
   - [Race horse](https://commons.wikimedia.org/wiki/File:Muybridge_race_horse_animated.gif) by Eadweard Muybridge, public domain
