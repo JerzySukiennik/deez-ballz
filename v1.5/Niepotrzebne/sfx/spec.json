@@ -1,0 +1,60 @@
+{
+ "sounds": [
+  {
+   "name": "peg",
+   "want": "a clave click",
+   "sound": "clave/click",
+   "events": 1
+  },
+  {
+   "name": "solid",
+   "want": "a knock on a wooden block",
+   "sound": "knock/desk",
+   "events": 1
+  },
+  {
+   "name": "land",
+   "want": "a ball dropping into a wooden box"
+  },
+  {
+   "name": "total",
+   "want": "a reward chime on marimba"
+  },
+  {
+   "name": "whoosh",
+   "want": "a soft whoosh"
+  },
+  {
+   "name": "thud",
+   "want": "a soft low thump"
+  },
+  {
+   "name": "click",
+   "want": "a mechanical key click"
+  },
+  {
+   "name": "tick",
+   "want": "a soft ui tick"
+  },
+  {
+   "name": "reveal",
+   "want": "a quick swish"
+  },
+  {
+   "name": "okay",
+   "want": "a correct answer success sound on marimba"
+  },
+  {
+   "name": "oops",
+   "want": "a wrong answer error sound"
+  },
+  {
+   "name": "score",
+   "want": "a coin pickup on marimba"
+  },
+  {
+   "name": "win",
+   "want": "a win fanfare on marimba"
+  }
+ ]
+}

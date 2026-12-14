@@ -1,0 +1,8 @@
+{"sounds": [
+ {"name": "freeze", "want": "a reverse cymbal swell", "sound": "reverse_swell/cymbal"},
+ {"name": "stretch", "want": "a door creaking", "sound": "door/creak", "dur": 0.7},
+ {"name": "rocket", "want": "a fast crisp air whoosh", "sound": "whoosh_fast/whistle"},
+ {"name": "firework", "want": "a small sharp explosion", "sound": "explosion/small"},
+ {"name": "grow", "want": "a breath of air growing", "sound": "rise/breath", "dur": 1.0},
+ {"name": "chimney", "want": "a panel sliding", "sound": "slide/panel"}
+]}

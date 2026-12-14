@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deez Ballz</title>
+<meta name="description" content="A team plinko quiz game for the classroom.">
+<meta name="theme-color" content="#17C2A4">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/grandstander-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-theme="classic" data-screen="title">
+
+<div class="bg" aria-hidden="true">
+  <div class="bg-stripes"></div>
+  <div class="bg-dots"></div>
+  <div class="bg-scene" id="scene"></div>
+  <canvas id="fx-bg"></canvas>
+</div>
+
+<main class="app" id="app">
+  <aside class="tray" id="tray" aria-live="polite">
+    <div class="tray-in" id="tray-in" hidden>
+      <header class="tray-head">
+        <span class="tray-dot" id="tray-dot"></span>
+        <b id="tray-title">Power-ups</b>
+      </header>
+      <p class="tray-hint" id="tray-hint">Pick one</p>
+      <ol class="cards" id="cards"></ol>
+      <ol class="targets" id="targets" hidden></ol>
+      <div class="tray-btns">
+        <button class="btn btn-sm btn-ghost" id="t-skip" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Skip</span>
+        </button>
+        <button class="btn btn-sm btn-use" id="t-use" type="button" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Use</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="stage" id="stage">
+    <div class="board-holder" id="holder"><canvas id="board" aria-label="Plinko board"></canvas></div>
+    <article class="qcard" id="qcard" hidden>
+      <header class="qhead">
+        <span class="qball" id="q-ball"></span>
+        <span class="qteam" id="q-team">Team</span>
+        <span class="qnum" id="q-num">Question 1</span>
+      </header>
+      <figure class="qgif" id="q-gif" hidden><img id="q-gif-img" alt="" decoding="async"></figure>
+      <p class="qtext" id="q-text"></p>
+      <div class="qbody" id="q-body"></div>
+      <div class="qanswer" id="q-answer"><span id="q-answer-text"></span></div>
+      <div class="qtimer" id="q-timer" hidden><i></i></div>
+      <div class="qbtns">
+        <button class="btn btn-check" id="b-check" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>Check
+        </button>
+        <button class="btn btn-oops" id="b-oops" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Oops
+        </button>
+        <button class="btn btn-okay" id="b-okay" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Okay
+        </button>
+      </div>
+    </article>
+    <div class="toast" id="toast" hidden></div>
+  </section>
+
+  <aside class="side" id="side">
+    <div class="side-top">
+      <button class="btn btn-sm" id="b-menu" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg><span>Menu</span>
+      </button>
+      <button class="btn btn-sm btn-icon" id="b-sound" type="button" aria-label="Sound" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="ico-on"><path d="M4 9.5h4l5-4v13l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="ico-off"><path d="M4 9.5h4l5-4v13l-5-4H4z"/><path d="M17 10l4 4M21 10l-4 4"/></svg>
+      </button>
+    </div>
+    <div class="side-well">
+      <ol class="teams" id="teams"></ol>
+    </div>
+    <div class="round-pill" id="round-pill"><span>Round</span> <b id="round-now">1</b><i>/</i><b id="round-max">8</b></div>
+  </aside>
+
+  <section class="setup" id="setup">
+    <h1 class="logo" aria-label="Deez Ballz">
+      <svg viewBox="0 0 560 270" aria-hidden="true">
+        <g class="logo-shadow">
+          <text x="280" y="118" rotate="-5 3 -3 6">DEEZ</text>
+          <text x="280" y="246" rotate="4 -4 3 -2 6">BALLZ</text>
+        </g>
+        <g class="logo-face">
+          <text x="280" y="110" rotate="-5 3 -3 6" class="l1">DEEZ</text>
+          <text x="280" y="238" rotate="4 -4 3 -2 6" class="l2"><tspan class="c1">B</tspan><tspan class="c2">A</tspan><tspan class="c3">L</tspan><tspan class="c4">L</tspan><tspan class="c5">Z</tspan></text>
+        </g>
+      </svg>
+      <span class="logo-ball b1"></span><span class="logo-ball b2"></span><span class="logo-ball b3"></span>
+    </h1>
+
+    <div class="card setup-card">
+      <div class="field field-mode">
+        <span class="label">Mode</span>
+        <div class="seg seg-theme" id="theme-seg" role="radiogroup" aria-label="Mode">
+          <button type="button" role="radio" data-theme="classic">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M8.5 9.5a4 4 0 0 1 3-2.4"/></svg>OG Ballz
+          </button>
+          <button type="button" role="radio" data-theme="xmas">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/></svg>Jingle Ballz
+          </button>
+          <button type="button" role="radio" data-theme="newyear">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M5.6 5.6l3.2 3.2M15.2 15.2l3.2 3.2M5.6 18.4l3.2-3.2M15.2 8.8l3.2-3.2"/></svg>Ballz Drop
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label">Teams</span>
+        <div class="stepper" id="team-step">
+          <button type="button" class="btn btn-step" data-d="-1" aria-label="Fewer teams">−</button>
+          <b id="team-count">2</b>
+          <button type="button" class="btn btn-step" data-d="1" aria-label="More teams">+</button>
+        </div>
+      </div>
+      <ul class="team-list" id="team-list"></ul>
+
+      <div class="field-row">
+        <div class="field">
+          <span class="label">Rounds</span>
+          <div class="stepper" id="round-step">
+            <button type="button" class="btn btn-step" data-d="-1" aria-label="Fewer rounds">−</button>
+            <b id="round-count">8</b>
+            <button type="button" class="btn btn-step" data-d="1" aria-label="More rounds">+</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Power-ups</span>
+          <button type="button" class="toggle" id="p-toggle" role="switch" aria-checked="true" aria-label="Power-ups"><i></i></button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <span class="label">Questions</span>
+          <button type="button" class="toggle" id="q-toggle" role="switch" aria-checked="true" aria-label="Questions"><i></i></button>
+        </div>
+        <div class="field" id="timer-field">
+          <span class="label">Timer</span>
+          <div class="seg seg-small" id="timer-seg" role="radiogroup" aria-label="Question timer">
+            <button type="button" role="radio" data-v="0">Off</button>
+            <button type="button" role="radio" data-v="15">15</button>
+            <button type="button" role="radio" data-v="30">30</button>
+            <button type="button" role="radio" data-v="60">60</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field field-deck" id="deck-field">
+        <span class="label">Deck</span>
+        <div class="deck-pick">
+          <select id="deck-select" aria-label="Question deck"></select>
+          <button type="button" class="btn btn-sm btn-ghost" id="b-editor">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/></svg><span>Edit</span>
+          </button>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-start" id="b-start">
+        <span>Start</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>
+      </button>
+    </div>
+  </section>
+</main>
+
+<section class="editor" id="editor" aria-label="Editor">
+  <header class="ed-top">
+    <button type="button" class="btn btn-sm btn-ghost" id="ed-back"></button>
+    <h2>Editor</h2>
+    <div class="seg seg-small" id="ed-tabs" role="radiogroup" aria-label="Editor section">
+      <button type="button" role="radio" data-tab="questions">Questions</button>
+      <button type="button" role="radio" data-tab="powerups">Power-ups</button>
+    </div>
+    <span class="ed-saved" id="ed-saved" aria-live="polite"></span>
+    <button type="button" class="btn btn-sm ed-undo" id="ed-undo" hidden>Undo delete</button>
+  </header>
+  <div class="ed-body" id="ed-questions">
+    <aside class="card ed-list">
+      <div class="ed-deck">
+        <select id="ed-deck" aria-label="Deck"></select>
+        <input type="text" id="ed-name" maxlength="60" aria-label="Deck name" spellcheck="false">
+        <div class="ed-deck-btns">
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-new"></button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-dup"></button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-imp"></button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ed-exp"></button>
+          <button type="button" class="btn btn-sm btn-ghost ed-del" id="ed-del"></button>
+        </div>
+        <button type="button" class="btn btn-sm ed-use" id="ed-use"></button>
+        <input type="file" id="ed-file" accept=".json,application/json" hidden>
+      </div>
+      <ol class="ed-qs" id="ed-qs"></ol>
+      <div class="ed-list-btns">
+        <button type="button" class="btn btn-sm" id="ed-add"></button>
+        <button type="button" class="btn btn-sm btn-ghost" id="ed-bulk"></button>
+      </div>
+    </aside>
+    <article class="card ed-card" id="ed-card"></article>
+  </div>
+  <div class="ed-body ed-pu-body" id="ed-powerups" hidden></div>
+</section>
+
+<div class="overlay" id="bulk" hidden>
+  <div class="card bulk-card">
+    <h2>Bulk add</h2>
+    <p class="bulk-help">One question per line. The part after <code>|</code> decides the type:</p>
+    <ul class="bulk-rules">
+      <li><code>Largest planet? | Jupiter</code><span>reveal</span></li>
+      <li><code>Capital of Japan? | =Tokyo</code><span>type in</span></li>
+      <li><code>A spider has 8 legs | true</code><span>true / false</span></li>
+      <li><code>Red planet? | Venus | *Mars | Saturn</code><span>choice, * marks the right one</span></li>
+    </ul>
+    <textarea id="bulk-text" rows="8" spellcheck="false" placeholder="Paste or type your questions here"></textarea>
+    <p class="bulk-count" id="bulk-count"></p>
+    <div class="end-btns">
+      <button type="button" class="btn btn-ghost" id="bulk-cancel">Cancel</button>
+      <button type="button" class="btn btn-use" id="bulk-add">Add</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="menu" hidden>
+  <div class="card menu-card">
+    <h2>Paused</h2>
+    <div class="seg seg-theme seg-compact" id="menu-theme" role="radiogroup" aria-label="Mode">
+      <button type="button" role="radio" data-theme="classic">OG</button>
+      <button type="button" role="radio" data-theme="xmas">Jingle</button>
+      <button type="button" role="radio" data-theme="newyear">Drop</button>
+    </div>
+    <button type="button" class="btn btn-wide" id="m-resume">Resume</button>
+    <button type="button" class="btn btn-wide btn-ghost" id="m-restart">Restart</button>
+    <button type="button" class="btn btn-wide btn-ghost" id="m-quit">Main menu</button>
+  </div>
+</div>
+
+<div class="overlay" id="end" hidden>
+  <div class="card end-card">
+    <div class="trophy" aria-hidden="true">
+      <svg viewBox="0 0 120 110"><path d="M30 14h60v20c0 22-12 38-30 38S30 56 30 34z" class="cup"/><path d="M30 22H16c0 18 8 26 18 28M90 22h14c0 18-8 26-18 28" class="handle"/><path d="M52 72h16v14H52z" class="cup"/><path d="M38 86h44a6 6 0 0 1 6 6v6H32v-6a6 6 0 0 1 6-6z" class="base"/><path d="M60 28l4.4 9 9.6 1.2-7 6.6 1.8 9.6-8.8-4.8-8.8 4.8 1.8-9.6-7-6.6 9.6-1.2z" class="star"/></svg>
+    </div>
+    <h2 id="end-title">Pumas win!</h2>
+    <ol class="ranking" id="ranking"></ol>
+    <div class="review" id="review" hidden><ol id="review-list"></ol></div>
+    <div class="more" id="more">
+      <span class="label">More rounds</span>
+      <div class="stepper" id="more-step">
+        <button type="button" class="btn btn-step" data-d="-1" aria-label="Fewer extra rounds">−</button>
+        <b id="more-count">3</b>
+        <button type="button" class="btn btn-step" data-d="1" aria-label="More extra rounds">+</button>
+      </div>
+      <button type="button" class="btn btn-use" id="e-more">Keep playing</button>
+    </div>
+    <div class="end-btns">
+      <button type="button" class="btn" id="e-again">Play again</button>
+      <button type="button" class="btn btn-ghost" id="e-review">Review</button>
+      <button type="button" class="btn btn-ghost" id="e-menu">Menu</button>
+    </div>
+  </div>
+</div>
+
+<canvas id="fx-top" aria-hidden="true"></canvas>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{"sounds": [
+ {"name": "glass", "want": "a small glass pane shattering"},
+ {"name": "zap", "want": "an electric spark zap"},
+ {"name": "freeze", "want": "a quick reversed whoosh"},
+ {"name": "stretch", "want": "a rubber band stretching"},
+ {"name": "fling", "want": "a slingshot release, a quick swish"},
+ {"name": "cork", "want": "a champagne cork popping"},
+ {"name": "rocket", "want": "a firework rocket launching with a whistle"},
+ {"name": "firework", "want": "a firework exploding in the distance"},
+ {"name": "unwrap", "want": "wrapping paper tearing"},
+ {"name": "disco", "want": "a bright sparkle shimmer"},
+ {"name": "snow", "want": "a soft crunch of snow"},
+ {"name": "airdrop", "want": "a soft two note notification chime"},
+ {"name": "deal", "want": "a playing card dealt onto a table"},
+ {"name": "chimney", "want": "a sack sliding down a chute"},
+ {"name": "grow", "want": "a balloon being inflated"},
+ {"name": "pop", "want": "a bubble wrap pop"},
+ {"name": "attack", "want": "a cartoon punch"},
+ {"name": "power", "want": "a power up sound on a marimba"},
+ {"name": "star", "want": "a coin pickup on a marimba"},
+ {"name": "wrong", "want": "a soft wrong answer sound, two low knocks"},
+ {"name": "thunk", "want": "a ball bouncing in a wooden box"}
+]}
